@@ -6,7 +6,12 @@
 int run_process(const RunOptions *options)
 {
     Process process;
-    if (process_start(&process, options->cwd, options->args) != 0) {
+    if (options->interrupted()) {
+        fputs("team: cancelled\n", stderr);
+        return 130;
+    }
+    if (process_start(&process, options->cwd, options->args,
+                      options->input, options->input_size) != 0) {
         fputs("team: could not start command or open its working directory\n", stderr);
         return 125;
     }
@@ -32,8 +37,11 @@ int run_process(const RunOptions *options)
                 ended[stream] = true;
             }
             if (length > 0) {
-                if (fwrite(buffer, 1, (size_t)length, streams[stream]) != (size_t)length
-                    || fflush(streams[stream]) == EOF) {
+                bool written = options->output != NULL
+                    ? options->output(options->context, stream, buffer, (size_t)length)
+                    : fwrite(buffer, 1, (size_t)length, streams[stream]) == (size_t)length
+                      && fflush(streams[stream]) != EOF;
+                if (!written) {
                     goto done;
                 }
                 received = true;
@@ -46,12 +54,11 @@ int run_process(const RunOptions *options)
             fputs("team: could not read child exit status\n", stderr);
             goto done;
         }
-        if (status > 0 && ended[0] && ended[1]) {
+        bool interrupted = options->interrupted();
+        if (status > 0 && ended[0] && ended[1] && (!interrupted || cancelled)) {
             result = cancelled ? result : exit_code;
             break;
         }
-
-        bool interrupted = options->interrupted();
         uint64_t elapsed = process_now_ms() - start;
         if (!cancelled && (interrupted || elapsed >= options->timeout_ms)) {
             if (process_cancel(&process) != 0) {

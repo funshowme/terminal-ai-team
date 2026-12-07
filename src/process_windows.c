@@ -26,6 +26,52 @@ static wchar_t *to_wide(const char *text)
     return value;
 }
 
+static char *to_utf8(const wchar_t *text)
+{
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1,
+                                     NULL, 0, NULL, NULL);
+    if (length == 0) {
+        return NULL;
+    }
+    char *value = malloc((size_t)length);
+    if (value != NULL && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1,
+                                            value, length, NULL, NULL) == 0) {
+        free(value);
+        return NULL;
+    }
+    return value;
+}
+
+bool process_getenv_utf8(const char *name, char **value)
+{
+    *value = NULL;
+    wchar_t *wide_name = to_wide(name);
+    if (wide_name == NULL) {
+        return false;
+    }
+    DWORD capacity = GetEnvironmentVariableW(wide_name, NULL, 0);
+    if (capacity == 0) {
+        DWORD error = GetLastError();
+        free(wide_name);
+        return error == ERROR_ENVVAR_NOT_FOUND;
+    }
+    wchar_t *buffer = malloc((size_t)capacity * sizeof(*buffer));
+    if (buffer == NULL) {
+        free(wide_name);
+        return false;
+    }
+    SetLastError(ERROR_SUCCESS);
+    DWORD length = GetEnvironmentVariableW(wide_name, buffer, capacity);
+    DWORD error = length == 0 ? GetLastError() : ERROR_SUCCESS;
+    if (error == ERROR_SUCCESS && length < capacity) {
+        buffer[length] = L'\0';
+        *value = to_utf8(buffer);
+    }
+    free(buffer);
+    free(wide_name);
+    return error == ERROR_ENVVAR_NOT_FOUND || *value != NULL;
+}
+
 /* Match Windows C runtime argument parsing, including trailing backslashes. */
 static wchar_t *quote_argument(wchar_t *out, const wchar_t *arg)
 {
@@ -92,7 +138,53 @@ static wchar_t *make_command_line(char *const args[])
     return command;
 }
 
-int process_start(Process *process, const char *cwd, char *const args[])
+static bool temp_name(wchar_t path[MAX_PATH])
+{
+    static unsigned long sequence;
+    DWORD length = GetTempPathW(MAX_PATH, path);
+    if (length == 0 || length >= MAX_PATH) {
+        return false;
+    }
+    int written = swprintf(path + length, MAX_PATH - length, L"team-%lu-%llu-%lu",
+                           (unsigned long)GetCurrentProcessId(),
+                           (unsigned long long)GetTickCount64(), ++sequence);
+    return written > 0 && (DWORD)written < MAX_PATH - length;
+}
+
+static HANDLE open_input(SECURITY_ATTRIBUTES *inherit, const char *input, size_t size)
+{
+    if (input == NULL) {
+        return CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
+    wchar_t path[MAX_PATH];
+    for (int attempt = 0; attempt < 8 && temp_name(path); attempt++) {
+        HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, inherit,
+                                  CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY
+                                  | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (file == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_EXISTS) {
+                continue;
+            }
+            break;
+        }
+        DWORD written;
+        HANDLE read_only = INVALID_HANDLE_VALUE;
+        if (size <= MAXDWORD && WriteFile(file, input, (DWORD)size, &written, NULL)
+            && written == size && SetFilePointer(file, 0, NULL, FILE_BEGIN) == 0) {
+            if (!DuplicateHandle(GetCurrentProcess(), file, GetCurrentProcess(),
+                                 &read_only, GENERIC_READ, TRUE, 0)) {
+                read_only = INVALID_HANDLE_VALUE;
+            }
+        }
+        CloseHandle(file);
+        return read_only;
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+int process_start(Process *process, const char *cwd, char *const args[],
+                  const char *input, size_t input_size)
 {
     *process = (Process){0};
     wchar_t *command = make_command_line(args);
@@ -114,8 +206,7 @@ int process_start(Process *process, const char *cwd, char *const args[])
             goto done;
         }
     }
-    handles[2] = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    handles[2] = open_input(&inherit, input, input_size);
     if (handles[2] == INVALID_HANDLE_VALUE) {
         goto done;
     }
@@ -232,4 +323,33 @@ uint64_t process_now_ms(void)
 void process_pause(void)
 {
     Sleep(10);
+}
+
+char *process_temp_dir(void)
+{
+    wchar_t path[MAX_PATH];
+    for (int attempt = 0; attempt < 8 && temp_name(path); attempt++) {
+        if (!CreateDirectoryW(path, NULL)) {
+            if (GetLastError() == ERROR_ALREADY_EXISTS) {
+                continue;
+            }
+            break;
+        }
+        char *utf8 = to_utf8(path);
+        if (utf8 != NULL) {
+            return utf8;
+        }
+        RemoveDirectoryW(path);
+        break;
+    }
+    return NULL;
+}
+
+void process_remove_temp_dir(const char *path)
+{
+    wchar_t *wide = to_wide(path);
+    if (wide != NULL) {
+        RemoveDirectoryW(wide);
+    }
+    free(wide);
 }
