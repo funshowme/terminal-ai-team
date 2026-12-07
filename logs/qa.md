@@ -34,3 +34,15 @@
   - 真實 Codex 階段受限於帳號／模型狀態：`TEAM_CODEX_MODEL=gpt-5.6-sol` 回傳 `127`（`Codex reached a usage or rate limit`），未指定模型回傳 `1`（預設模型遭 CLI 設定拒絕），故完整「真實 Codex → 真實 Claude」未完成。
   - 改以模擬 Codex 修改 + 失敗 stub 觸發 `review_failed`（exit 126）→ `team status` 確認紀錄 → 禁止呼叫 Codex 並改由**真實 Claude Code** 執行 `team retry`：成功通過（exit 0，無重跑 Codex、保留修改、Git 中繼資料未變、`status --run` 更新為 `succeeded`、`retry_count: 1`、`claude_session_id` 已脫敏、`review_len=1477`、patch SHA-256 `d80ff770ac741230e1ec153a2230523f931e908ce3ee8303ef1c74f10925aef2`）。
 - **macOS CI 狀態（run `47854912976`）**：本機 `gh` 受 TLS 憑證檢查攔截（未繞過），改以瀏覽器檢視公開頁面確認：`test (ubuntu-latest)` 成功（15s）、`test (windows-latest)` 成功（47s），但 `test (macos-latest)` 因 GitHub 託管機台配額問題遭取消（`The job was not acquired by Runner of type hosted even after multiple attempts` / `Internal server error`，15m 2s），尚未通過，需於 GitHub Actions 重跑確認。
+
+## 2026-12-08｜里程碑 2-2 獨立驗收（四家 AI 可插拔接力：`codex` / `claude` / `agy` / `opencode`）
+
+- ✅ 完成。受驗後端 `wip/backend-multi-cli @ f30795a`（基於 `main @ 32abb10`）於獨立 detached worktree 建置與驗收，未發現程式缺陷，未改動桌面主工作樹、`main` 或後端分支。
+- **Windows 離線建置與全套回歸**：MinGW GCC 15.1.0 + Ninja 零警告建置通過，完整 CTest **29/29 全過**（涵蓋 `review_output`、`process_*`、`relay_*`、`status_*` 與 6 案 `multi_*`）。獨立離線套件 `relay_check.py` **10/10**、`status_retry_check.py` **5/5**、`multi_cli_check.py` **6/6** 全過。
+- **WSL Ubuntu 離線建置與全套回歸**：`gcc -std=c17 -Wall -Wextra -Wpedantic` 零警告建置通過，`review_output_test` PASS；獨立離線套件 `relay_check.py` **10/10**、`status_retry_check.py` **5/5**、`multi_cli_check.py` **5/5** 全過（本機 WSL 未安裝 CMake，官方 Ubuntu CI 已綠燈）。
+- **里程碑 2-2 獨立驗收項目（`tests/qa/multi_cli_check.py`）**：
+  - 跨組合接力：`--editor agy --reviewer opencode`、`--editor opencode --reviewer claude`、`--editor claude --reviewer codex` 皆正確驗證對應 CLI 參數與唯讀／空目錄隔離，並落盤 `editor`、`reviewer`、`editor_session_id`、`reviewer_session_id`。
+  - 重試更換審查 AI：原審查（`claude`）遇額度失敗（exit 127）後執行 `team retry --reviewer opencode`，確認完全不重跑 editor（呼叫次數維持 1）、保留修改與 `editor_session_id`、由 `opencode` 在空目錄完成審查並將 `team status` 更新為 `reviewer=opencode`、`retry_count=1`、`status=succeeded`。
+  - 邊界與相容性：非法 `--editor`／`--reviewer` 均回傳 `2`；舊版僅含 `codex_session_id`/`claude_session_id` 紀錄可由 `team status` 正確讀取；Windows 上 `TEAM_AGY` 與 `TEAM_OPENCODE` 指向 `中文 路徑/模擬 AGY.exe` 與 `中文 路徑/模擬 OpenCode.exe` 均正常啟動。
+- **Windows 真實 `opencode` 隔離實測**：模擬 editor 修改 → 失敗 stub 觸發 `review_failed`（exit 127）→ `team status` 確認紀錄 → 不設 `TEAM_OPENCODE` 且禁止重跑 editor，改由本機真實 `opencode`（自動解析 `C:\Users\user\AppData\Roaming\npm\opencode.cmd` 至原生執行檔）執行 `team retry --reviewer opencode`：成功通過（`run_id=20261207T165037-326496200-000`、exit 0、不重跑 editor、保留修改、Git 中繼資料未變、`status --run` 更新為 `succeeded`、`reviewer=opencode`、`retry_count=1`、`reviewer_session_id=[REDACTED]` len=30、`review_len=573`、patch SHA-256 `9995f41cf6b4eb775d28bc06396b9ba749c56c667914f6a08a8573526a212b41`）。本輪依派工未測真實 `agy`。
+- **官方三平台 CI（run `47869302985`）**：透過瀏覽器檢視公開頁面確認全數 `completed successfully`：`test (ubuntu-latest)` 17s、`test (windows-latest)` 53s、`test (macos-latest)` 28s（總時長 5m 33s）。
