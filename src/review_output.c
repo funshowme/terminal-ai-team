@@ -9,7 +9,7 @@
 #include <unistd.h>
 #endif
 
-static const char bold[] = "\x1b[1m";
+static const char emphasis_style[] = "\x1b[1;4m";
 static const char code[] = "\x1b[36m";
 static const char reset[] = "\x1b[0m";
 
@@ -64,7 +64,7 @@ static void write_inline(FILE *output, const char *start, const char *end, bool 
             continue;
         }
         write_text(output, plain, p);
-        fputs(width == 2 ? bold : code, output);
+        fputs(width == 2 ? emphasis_style : code, output);
         if (width == 2) {
             write_inline(output, body, closing, false);
         } else {
@@ -72,7 +72,7 @@ static void write_inline(FILE *output, const char *start, const char *end, bool 
         }
         fputs(reset, output);
         if (!emphasis) {
-            fputs(bold, output);
+            fputs(emphasis_style, output);
         }
         plain = p = closing + width;
     }
@@ -118,7 +118,7 @@ static void write_formatted(FILE *output, const char *text)
                     heading++;
                 }
                 if (heading > body && heading < end && *heading == ' ') {
-                    fputs(bold, output);
+                    fputs(emphasis_style, output);
                     write_inline(output, heading + 1, end, false);
                     fputs(reset, output);
                 } else if (end - body >= 2 && (body[0] == '-' || body[0] == '*' || body[0] == '+')
@@ -140,10 +140,14 @@ static void write_formatted(FILE *output, const char *text)
 
 void review_write(FILE *output, const char *text, bool formatted)
 {
-    fputs("Claude Code review:\n", output);
     if (formatted) {
+        fputs(emphasis_style, output);
+        fputs("Claude Code review:", output);
+        fputs(reset, output);
+        fputc('\n', output);
         write_formatted(output, text);
     } else {
+        fputs("Claude Code review:\n", output);
         write_text(output, text, text + strlen(text));
     }
     fputc('\n', output);

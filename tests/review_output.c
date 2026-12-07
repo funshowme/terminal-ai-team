@@ -43,9 +43,9 @@ int main(int argc, char **argv)
         return 2;
     }
     const char formatted[] =
-        "Claude Code review:\n"
-        "\x1b[1mReview\x1b[0m\n"
-        "\xe2\x80\xa2 \x1b[1mCheck \x1b[36mhello.txt\x1b[0m\x1b[1m\x1b[0m for trailing spaces.\n"
+        "\x1b[1;4mClaude Code review:\x1b[0m\n"
+        "\x1b[1;4mReview\x1b[0m\n"
+        "\xe2\x80\xa2 \x1b[1;4mCheck \x1b[36mhello.txt\x1b[0m\x1b[1;4m\x1b[0m for trailing spaces.\n"
         "\n"
         "  \x1b[36m-**literal**\x1b[0m\n"
         "Leave **unclosed and *escaped markers.\n\n";
@@ -54,5 +54,5 @@ int main(int argc, char **argv)
     const char controls[] = "**ok** \x1b[2J\xc2\x9b" "0m\n";
     return check(argv[1], sample, true, formatted)
         || check(argv[1], sample, false, raw)
-        || check(argv[1], controls, true, "Claude Code review:\n\x1b[1mok\x1b[0m [2J0m\n\n");
+        || check(argv[1], controls, true, "\x1b[1;4mClaude Code review:\x1b[0m\n\x1b[1;4mok\x1b[0m [2J0m\n\n");
 }
