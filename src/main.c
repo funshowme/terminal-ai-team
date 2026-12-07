@@ -44,9 +44,10 @@ static bool interrupted(void)
 static int usage(FILE *stream)
 {
     fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n"
-          "       team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--timeout-ms N] --task TASK -- PATH [PATH ...]\n"
+          "       team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--max-rounds N] [--timeout-ms N] --task TASK -- PATH [PATH ...]\n"
           "       team status --cwd REPO [--run ID]\n"
           "       team retry --cwd REPO [--run ID] [--reviewer AGENT] [--timeout-ms N]\n"
+          "       team send --cwd REPO [--run ID] [--editor AGENT] [--reviewer AGENT] [--max-rounds N] [--timeout-ms N] --message TEXT\n"
           "       AGENT: codex | claude | agy | opencode\n",
           stream);
     return stream == stdout ? 0 : 2;
@@ -64,7 +65,8 @@ static int command_main(int argc, char **argv)
     bool relay = strcmp(argv[1], "relay") == 0;
     bool status = strcmp(argv[1], "status") == 0;
     bool retry = strcmp(argv[1], "retry") == 0;
-    if (!run && !relay && !status && !retry) {
+    bool send = strcmp(argv[1], "send") == 0;
+    if (!run && !relay && !status && !retry && !send) {
         return usage(stderr);
     }
 
@@ -73,6 +75,9 @@ static int command_main(int argc, char **argv)
     const char *run_id = NULL;
     AgentKind editor = AGENT_CODEX;
     AgentKind reviewer = AGENT_CLAUDE;
+    const char *message = NULL;
+    unsigned max_rounds = 1;
+    bool override_editor = false;
     bool override_reviewer = false;
     int index = 2;
     while (index < argc && strcmp(argv[index], "--") != 0) {
@@ -85,16 +90,28 @@ static int command_main(int argc, char **argv)
             options.cwd = value;
         } else if (relay && strcmp(name, "--task") == 0) {
             task = value;
-        } else if (relay && strcmp(name, "--editor") == 0) {
+        } else if (send && strcmp(name, "--message") == 0) {
+            if (!value[strspn(value, " \t\r\n")] || strlen(value) > 16384) {
+                return usage(stderr);
+            }
+            message = value;
+        } else if ((relay || send) && strcmp(name, "--max-rounds") == 0) {
+            unsigned long n = strtoul(value, NULL, 10);
+            if (value[strspn(value, "0123456789")] || n < 1 || n > 10) {
+                return usage(stderr);
+            }
+            max_rounds = (unsigned)n;
+        } else if ((relay || send) && strcmp(name, "--editor") == 0) {
+            override_editor = true;
             if (!agent_kind_parse(value, &editor)) {
                 return usage(stderr);
             }
-        } else if ((relay || retry) && strcmp(name, "--reviewer") == 0) {
+        } else if ((relay || retry || send) && strcmp(name, "--reviewer") == 0) {
             if (!agent_kind_parse(value, &reviewer)) {
                 return usage(stderr);
             }
             override_reviewer = true;
-        } else if ((status || retry) && strcmp(name, "--run") == 0 && *value != '\0') {
+        } else if ((status || retry || send) && strcmp(name, "--run") == 0 && *value != '\0') {
             run_id = value;
         } else if (!status && strcmp(name, "--timeout-ms") == 0) {
             errno = 0;
@@ -114,7 +131,7 @@ static int command_main(int argc, char **argv)
     if (!run && (options.cwd == NULL || options.cwd[0] == '\0')) {
         return usage(stderr);
     }
-    if ((relay && task == NULL) || ((status || retry) && index != argc)) {
+    if ((send && !message) || (relay && task == NULL) || ((status || retry || send) && index != argc)) {
         return usage(stderr);
     }
 
@@ -137,11 +154,12 @@ static int command_main(int argc, char **argv)
     if (status) {
         return run_status(&options, run_id);
     }
-    if (retry) {
-        return run_retry(&options, run_id, override_reviewer, reviewer);
+    if (retry || send) {
+        return run_continue(&options, run_id, message, override_editor ? &editor : NULL,
+                            override_reviewer ? &reviewer : NULL, max_rounds);
     }
     options.args = &argv[index + 1];
-    return relay ? run_relay(&options, editor, reviewer, task, options.args) : run_process(&options);
+    return relay ? run_relay(&options, editor, reviewer, task, options.args, max_rounds) : run_process(&options);
 }
 
 #ifdef _WIN32

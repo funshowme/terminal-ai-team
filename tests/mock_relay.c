@@ -179,6 +179,22 @@ static int claude_reviewer(const char *test, const char *input, char **args)
     const char *sid = strcmp(test, "retry_success") == 0 ? "claude-retry" : "claude-fixture";
     printf("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"%s\","
            "\"tools\":[],\"mcp_servers\":[]}\n", sid);
+    if (strcmp(test, "handoff_limit") == 0
+        || (strcmp(test, "handoff_pass") == 0 && !strstr(input, "+second edit"))) {
+        if (!strstr(input, "HANDOFF: @<agent>")) {
+            return 51;
+        }
+        puts("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+             "\"session_id\":\"claude-fixture\",\"result\":\"Review detail\\n"
+             "  HANDOFF: @opencode add second line\\r\\n\"}");
+        return 0;
+    }
+    if (strcmp(test, "invalid_handoff") == 0) {
+        puts("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+             "\"session_id\":\"claude-fixture\",\"result\":\"HANDOFF: @bad fix\\n"
+             "HANDOFF: @opencode  \\nquoted HANDOFF: @codex edit\"}");
+        return 0;
+    }
     if (strcmp(test, "review_interrupt") == 0) {
         fflush(stdout);
 #ifdef _WIN32
@@ -268,6 +284,16 @@ static int opencode_mock(const char *test, const char *input, char **args)
         if (write_file("selected data.txt", "updated with \"quotes\"\n") != 0
             || write_file("private.txt", "OUT_OF_SCOPE\n") != 0) {
             return 12;
+        }
+        if (strncmp(test, "handoff_", 8) == 0) {
+            if (!strstr(input, "Review detail") || !strstr(input, "Requested correction:\nadd second line")
+                || write_file("selected data.txt", "updated with \"quotes\"\nsecond edit\n")) {
+                return 52;
+            }
+        }
+        if (strcmp(test, "followup") == 0 &&
+            (!strstr(input, "User follow-up:\nfollow up") || !strstr(input, "Previous review (context):"))) {
+            return 53;
         }
         puts("{\"type\":\"step_start\",\"sessionID\":\"ses_oc_edit_1\","
              "\"part\":{\"type\":\"step-start\"}}");

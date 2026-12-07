@@ -8,7 +8,7 @@
 
 enum { RECORD_LIMIT = 8 * 1024 * 1024, PATH_LIMIT = 1 << 20 };
 
-static const char *const statuses[] = {"running", "edit_failed", "review_failed", "succeeded", "canceled"};
+static const char *const statuses[] = {"running", "edit_failed", "review_failed", "succeeded", "canceled", "handoff_limit"};
 static const char *const stages[] = {"edit", "diff", "review", "done"};
 
 const char *run_status_name(RunStatus status)
@@ -132,6 +132,51 @@ bool run_record_create(RunRecord *record, const RunStore *store, AgentKind edito
     return true;
 }
 
+static RunTurn *new_turn(RunRecord *record)
+{
+    size_t count = record->turn_count + 1;
+    RunTurn *turns = realloc(record->turns, count * sizeof(*turns));
+    if (turns == NULL) {
+        return NULL;
+    }
+    record->turns = turns;
+    RunTurn *turn = &turns[record->turn_count++];
+    *turn = (RunTurn){0};
+    return turn;
+}
+
+bool run_add_turn(RunRecord *record, const char *role, const char *agent, const char *session,
+                  const char *status, int code, const char *handoff, const char *message)
+{
+    RunTurn *turn = new_turn(record);
+    if (turn == NULL) {
+        return false;
+    }
+    turn->round = record->round;
+    turn->exit_code = code;
+    turn->role = copy_text(role);
+    turn->agent = copy_text(agent);
+    turn->status = copy_text(status);
+    turn->session_id = session ? copy_text(session) : NULL;
+    turn->handoff_to = handoff ? copy_text(handoff) : NULL;
+    const char *text = message ? message : "";
+    size_t length = strlen(text);
+    /* Keep full user instructions; older reviews need only a timeline summary. */
+    if (strcmp(role, "review") == 0 && length > 4096) {
+        length = 4096;
+        while (((unsigned char)text[length] & 0xc0) == 0x80) {
+            length--;
+        }
+    }
+    turn->message = malloc(length + 1);
+    if (turn->message) {
+        memcpy(turn->message, text, length);
+        turn->message[length] = '\0';
+    }
+    return turn->role && turn->agent && turn->status && turn->message
+        && (!session || turn->session_id) && (!handoff || turn->handoff_to);
+}
+
 void run_record_free(RunRecord *record)
 {
     if (record->paths != NULL) {
@@ -139,6 +184,16 @@ void run_record_free(RunRecord *record)
             free(record->paths[i]);
         }
     }
+    for (size_t i = 0; i < record->turn_count; i++) {
+        RunTurn *turn = &record->turns[i];
+        free(turn->role);
+        free(turn->agent);
+        free(turn->session_id);
+        free(turn->status);
+        free(turn->handoff_to);
+        free(turn->message);
+    }
+    free(record->turns);
     free(record->paths);
     free(record->task);
     free(record->head);
@@ -220,6 +275,34 @@ static bool write_record(Buffer *body, const RunRecord *record)
     }
     for (size_t i = 0; record->paths[i] != NULL; i++) {
         if ((i != 0 && !write_text(body, ", ")) || !write_string(body, record->paths[i])) {
+            return false;
+        }
+    }
+    char rounds[160];
+    snprintf(rounds, sizeof(rounds),
+             "],\n  \"round\": %u, \"max_rounds\": %u, \"round_limit\": %u,\n  \"turns\": [",
+             record->round, record->max_rounds, record->round_limit);
+    if (!write_text(body, rounds)) {
+        return false;
+    }
+    for (size_t i = 0; i < record->turn_count; i++) {
+        const RunTurn *turn = &record->turns[i];
+        snprintf(numbers, sizeof(numbers), "%s\n    {\"round\": %u, \"exit_code\": %d",
+                 i ? "," : "", turn->round, turn->exit_code);
+        if (!write_text(body, numbers)) {
+            return false;
+        }
+        const struct { const char *key, *value; } fields[] = {
+            {"role", turn->role}, {"agent", turn->agent}, {"session_id", turn->session_id},
+            {"status", turn->status}, {"handoff_to", turn->handoff_to}, {"message", turn->message}
+        };
+        for (size_t j = 0; j < sizeof(fields) / sizeof(fields[0]); j++) {
+            if (!write_text(body, ", ") || !write_string(body, fields[j].key)
+                || !write_text(body, ": ") || !write_string(body, fields[j].value)) {
+                return false;
+            }
+        }
+        if (!write_text(body, "}")) {
             return false;
         }
     }
@@ -358,6 +441,39 @@ static bool read_session_field(Json object, const char *primary, const char *leg
     return *out != NULL || json_is(value, "null");
 }
 
+static bool read_timeline(RunRecord *record, Json object)
+{
+    record->round = record->max_rounds = record->round_limit = 1;
+    Json turns = json_member(object, "turns");
+    if (!turns.begin) {
+        return true;
+    }
+    Json items = json_items(turns);
+    if (!items.begin || !read_uint(object, "round", &record->round) || !record->round
+        || !read_uint(object, "max_rounds", &record->max_rounds) || !record->max_rounds
+        || record->max_rounds > 10 || !read_uint(object, "round_limit", &record->round_limit)
+        || record->round_limit < record->round
+        || record->round_limit - record->round >= record->max_rounds) {
+        return false;
+    }
+    for (Json item = json_next(&items); item.begin; item = json_next(&items)) {
+        RunTurn *turn = new_turn(record);
+        unsigned code;
+        if (!turn || !read_uint(item, "round", &turn->round) || !turn->round
+            || turn->round > record->round || !read_uint(item, "exit_code", &code)
+            || code > INT_MAX || !read_string(item, "role", &turn->role) || !turn->role
+            || !read_string(item, "agent", &turn->agent) || !turn->agent
+            || !read_string(item, "session_id", &turn->session_id)
+            || !read_string(item, "status", &turn->status) || !turn->status
+            || !read_string(item, "handoff_to", &turn->handoff_to)
+            || !read_string(item, "message", &turn->message) || !turn->message) {
+            return false;
+        }
+        turn->exit_code = (int)code;
+    }
+    return true;
+}
+
 static bool read_record(RunRecord *record, Json object, const char *id)
 {
     int status = enum_index(object, "status", statuses, sizeof(statuses) / sizeof(statuses[0]));
@@ -381,7 +497,7 @@ static bool read_record(RunRecord *record, Json object, const char *id)
         || !read_string(object, "review", &record->review)
         || !read_time(object, "created_at", record->created_at)
         || !read_time(object, "updated_at", record->updated_at)
-        || !read_paths(object, record)) {
+        || !read_timeline(record, object) || !read_paths(object, record)) {
         return false;
     }
     size_t head_length = strlen(record->head);
