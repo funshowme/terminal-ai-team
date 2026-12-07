@@ -113,12 +113,32 @@ static int reviewer(const char *test, const char *input, char **args)
              "\"tools\":[\"Read\"],\"mcp_servers\":[]}");
         return 0;
     }
-    puts("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"claude-fixture\","
-         "\"tools\":[],\"mcp_servers\":[]}");
+    const char *sid = strcmp(test, "retry_success") == 0 ? "claude-retry" : "claude-fixture";
+    printf("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"%s\","
+           "\"tools\":[],\"mcp_servers\":[]}\n", sid);
+    if (strcmp(test, "review_interrupt") == 0) {
+        fflush(stdout);
+#ifdef _WIN32
+        Sleep(5000);
+#else
+        if (kill(getppid(), SIGINT) != 0) {
+            return 23;
+        }
+        const struct timespec delay = {.tv_sec = 5};
+        nanosleep(&delay, NULL);
+#endif
+        return 24;
+    }
     if (strcmp(test, "review_auth") == 0) {
         puts("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,"
              "\"session_id\":\"claude-fixture\",\"errors\":[\"Not logged in\"]}");
         return 1;
+    }
+    if (strcmp(test, "retry_success") == 0) {
+        fputs("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
+              "\"session_id\":\"claude-retry\",\"result\":\"Retry review passed"
+              "\\nUnicode: \\u91cd\\u8a66\\u6210\\u529f\"}", stdout);
+        return 0;
     }
     fputs("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,"
           "\"session_id\":\"claude-fixture\",\"result\":\"Checked \\\"quotes\\\""

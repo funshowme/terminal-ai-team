@@ -1,4 +1,5 @@
 #include "process.h"
+#include "win_utf.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,7 @@ static void close_handle(HANDLE handle)
     }
 }
 
-static wchar_t *to_wide(const char *text)
+wchar_t *win_to_wide(const char *text)
 {
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
     if (length == 0) {
@@ -26,7 +27,7 @@ static wchar_t *to_wide(const char *text)
     return value;
 }
 
-static char *to_utf8(const wchar_t *text)
+char *win_to_utf8(const wchar_t *text)
 {
     int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1,
                                      NULL, 0, NULL, NULL);
@@ -45,7 +46,7 @@ static char *to_utf8(const wchar_t *text)
 bool process_getenv_utf8(const char *name, char **value)
 {
     *value = NULL;
-    wchar_t *wide_name = to_wide(name);
+    wchar_t *wide_name = win_to_wide(name);
     if (wide_name == NULL) {
         return false;
     }
@@ -65,7 +66,7 @@ bool process_getenv_utf8(const char *name, char **value)
     DWORD error = length == 0 ? GetLastError() : ERROR_SUCCESS;
     if (error == ERROR_SUCCESS && length < capacity) {
         buffer[length] = L'\0';
-        *value = to_utf8(buffer);
+        *value = win_to_utf8(buffer);
     }
     free(buffer);
     free(wide_name);
@@ -113,7 +114,7 @@ static wchar_t *make_command_line(char *const args[])
     }
     wchar_t *out = command;
     for (size_t i = 0; args[i] != NULL; i++) {
-        wchar_t *arg = to_wide(args[i]);
+        wchar_t *arg = win_to_wide(args[i]);
         if (arg == NULL || wcslen(arg) > (max_command - 3) / 2) {
             free(arg);
             free(command);
@@ -188,7 +189,7 @@ int process_start(Process *process, const char *cwd, char *const args[],
 {
     *process = (Process){0};
     wchar_t *command = make_command_line(args);
-    wchar_t *directory = cwd == NULL ? NULL : to_wide(cwd);
+    wchar_t *directory = cwd == NULL ? NULL : win_to_wide(cwd);
     SECURITY_ATTRIBUTES inherit = {sizeof(inherit), NULL, TRUE};
     HANDLE handles[3] = {NULL, NULL, NULL};
     PROCESS_INFORMATION child = {0};
@@ -335,7 +336,7 @@ char *process_temp_dir(void)
             }
             break;
         }
-        char *utf8 = to_utf8(path);
+        char *utf8 = win_to_utf8(path);
         if (utf8 != NULL) {
             return utf8;
         }
@@ -347,7 +348,7 @@ char *process_temp_dir(void)
 
 void process_remove_temp_dir(const char *path)
 {
-    wchar_t *wide = to_wide(path);
+    wchar_t *wide = win_to_wide(path);
     if (wide != NULL) {
         RemoveDirectoryW(wide);
     }

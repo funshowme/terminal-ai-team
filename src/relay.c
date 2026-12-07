@@ -1,9 +1,12 @@
 #include "relay.h"
 #include "json.h"
+#include "buffer.h"
+#include "run_store.h"
 #include "process.h"
 #include "review_output.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,44 +14,9 @@
 enum { MAX_TASK = 16384, MAX_DIFF = 256 * 1024, MAX_EVENT = 4 * 1024 * 1024 };
 enum { RELAY_FAILED = 1, RELAY_AUTH = 126, RELAY_QUOTA = 127 };
 
-typedef struct {
-    char *data;
-    size_t size;
-    size_t capacity;
-} Buffer;
-
-static bool append(Buffer *buf, const char *data, size_t length, size_t limit)
-{
-    if (length > limit - buf->size) {
-        return false;
-    }
-    size_t needed = buf->size + length + 1;
-    if (needed > buf->capacity) {
-        size_t capacity = buf->capacity == 0 ? 1024 : buf->capacity * 2;
-        if (capacity < needed) {
-            capacity = needed;
-        }
-        char *next = realloc(buf->data, capacity);
-        if (next == NULL) {
-            return false;
-        }
-        buf->data = next;
-        buf->capacity = capacity;
-    }
-    memcpy(buf->data + buf->size, data, length);
-    buf->size += length;
-    buf->data[buf->size] = '\0';
-    return true;
-}
-
-static bool append_text(Buffer *buf, const char *text, size_t limit)
-{
-    return append(buf, text, strlen(text), limit);
-}
-
 static bool git_output(void *context, int stream, const char *bytes, size_t length)
 {
-    return stream != 0 || append(context, bytes, length, MAX_DIFF);
+    return stream != 0 || buffer_append(context, bytes, length, MAX_DIFF);
 }
 
 static int capture_git(const RunOptions *base, char **args, Buffer *output)
@@ -71,6 +39,7 @@ typedef struct {
     bool auth;
     bool model;
     bool certificate;
+    const char *error;
     char *id;
     char *review;
     Buffer line;
@@ -213,13 +182,13 @@ static bool agent_output(void *context, int stream, const char *bytes, size_t le
     Agent *agent = context;
     if (stream != 0) {
         size_t room = 8191 - agent->diagnostic.size;
-        return append(&agent->diagnostic, bytes, length < room ? length : room, 8191);
+        return buffer_append(&agent->diagnostic, bytes, length < room ? length : room, 8191);
     }
     while (length != 0) {
         const char *newline = memchr(bytes, '\n', length);
         size_t piece = newline == NULL ? length : (size_t)(newline - bytes);
         if (memchr(bytes, '\0', piece) != NULL
-            || !append(&agent->line, bytes, piece, MAX_EVENT)) {
+            || !buffer_append(&agent->line, bytes, piece, MAX_EVENT)) {
             agent->invalid = true;
             return false;
         }
@@ -234,6 +203,13 @@ static bool agent_output(void *context, int stream, const char *bytes, size_t le
         length -= piece + 1;
     }
     return true;
+}
+
+static int agent_failure(Agent *agent, const char *name, int code, const char *message)
+{
+    agent->error = message;
+    fprintf(stderr, "team: %s %s\n", name, message);
+    return code;
 }
 
 static int run_agent(const RunOptions *base, char **args, const Buffer *input, Agent *agent)
@@ -256,12 +232,11 @@ static int run_agent(const RunOptions *base, char **args, const Buffer *input, A
     }
 
     if (agent->unsafe) {
-        fputs("team: Claude Code did not report an empty tool list; review rejected\n", stderr);
-        return RELAY_FAILED;
+        return agent_failure(agent, name, RELAY_FAILED,
+                             "did not report an empty tool list; review rejected");
     }
     if (code == 124 || code == 130) {
-        fprintf(stderr, "team: %s %s\n", name, code == 124 ? "timed out" : "cancelled");
-        return code;
+        return agent_failure(agent, name, code, code == 124 ? "timed out" : "cancelled");
     }
     bool success = code == 0 && !agent->invalid && !agent->failed && agent->completed
         && agent->id != NULL && (!agent->claude || (agent->review != NULL
@@ -271,22 +246,20 @@ static int run_agent(const RunOptions *base, char **args, const Buffer *input, A
     }
     classify(agent, agent->diagnostic.data);
     if (agent->auth) {
-        fprintf(stderr, "team: %s authentication failed; check its CLI sign-in\n", name);
-        return RELAY_AUTH;
+        return agent_failure(agent, name, RELAY_AUTH,
+                             "authentication failed; check its CLI sign-in");
     }
     if (agent->quota) {
-        fprintf(stderr, "team: %s reached a usage or rate limit\n", name);
-        return RELAY_QUOTA;
+        return agent_failure(agent, name, RELAY_QUOTA, "reached a usage or rate limit");
     }
     if (agent->model || agent->certificate) {
-        fprintf(stderr, "team: %s %s\n", name, agent->model
+        return agent_failure(agent, name, RELAY_FAILED, agent->model
                 ? "cannot use the selected model; check its CLI model configuration"
                 : "could not verify a TLS certificate");
-        return RELAY_FAILED;
     }
-    fprintf(stderr, "team: %s %s (exit %d)\n", name,
-            code == 125 && !agent->invalid ? "could not start or communicate"
-                                           : "did not return a successful JSON result", code);
+    agent->error = code == 125 && !agent->invalid ? "could not start or communicate"
+                                                 : "did not return a successful JSON result";
+    fprintf(stderr, "team: %s %s (exit %d)\n", name, agent->error, code);
     return code == 125 ? code : RELAY_FAILED;
 }
 
@@ -368,112 +341,451 @@ static int preflight(const RunOptions *base, Buffer *head)
     return code;
 }
 
-int run_relay(const RunOptions *base, const char *task, char **paths)
+static int resolve_store(const RunOptions *base, RunStore *store, bool create)
 {
-    Buffer head = {0}, diff = {0}, edit = {0}, review = {0};
-    Agent codex = {0}, claude = {.claude = true};
-    char *review_dir = NULL;
-    char *codex_bin = NULL, *codex_model = NULL, *claude_bin = NULL, *claude_model = NULL;
-    int code = RELAY_FAILED;
-    if (*task == '\0' || strlen(task) > MAX_TASK || paths[0] == NULL) {
-        fputs("team: supply a task (up to 16 KiB) and at least one tracked path\n", stderr);
-        return 2;
+    char *args[] = {"git", "rev-parse", "--path-format=absolute", "--git-dir", NULL};
+    Buffer path = {0};
+    int code = capture_git(base, args, &path);
+    if (code == 0 && path.size > 0 && path.data[path.size - 1] == '\n') {
+        path.data[--path.size] = '\0';
+        if (path.size > 0 && path.data[path.size - 1] == '\r') {
+            path.data[--path.size] = '\0';
+        }
+        if (path.size == 0 || memchr(path.data, '\0', path.size) != NULL
+            || !run_store_open(store, path.data, create)) {
+            code = 125;
+        }
+    } else if (code == 0) {
+        code = 125;
     }
-    code = preflight(base, &head);
     if (code != 0) {
+        fputs("team: could not open task storage for the Git repository\n", stderr);
+    }
+    free(path.data);
+    return code;
+}
+
+static int lock_store(const RunStore *store, RunLock *lock)
+{
+    int result = run_files_lock(store->lock_path, lock);
+    if (result == 1) {
+        fputs("team: a relay or retry is already running for this worktree\n", stderr);
+        return 1;
+    }
+    if (result != 0) {
+        fputs("team: could not lock task storage\n", stderr);
+        return 125;
+    }
+    return 0;
+}
+
+static bool save_checkpoint(RunRecord *record, const RunStore *store)
+{
+    if (run_record_save(record, store)) {
+        return true;
+    }
+    fputs("team: could not save the task record\n", stderr);
+    return false;
+}
+
+static int gather_diff(const RunOptions *base, RunRecord *record, Buffer *diff,
+                       const char **error)
+{
+    int code = get_diff(base, record->head, record->paths, diff);
+    if (code != 0) {
+        *error = code == 130 ? "cancelled while collecting the Git diff"
+                             : "could not collect the selected Git diff (limit 256 KiB)";
+    } else if (diff->size == 0 || memchr(diff->data, '\0', diff->size) != NULL) {
+        *error = "no reviewable Git diff for the selected paths";
+        code = RELAY_FAILED;
+    }
+    if (code != 0) {
+        fprintf(stderr, "team: %s\n", *error);
+    }
+    return code;
+}
+
+static int edit_paths(const RunOptions *base, RunRecord *record, Agent *codex)
+{
+    Buffer edit = {0};
+    char *binary = NULL, *model = NULL;
+    int code = 125;
+    codex->error = "could not build the editing prompt";
+    if (!buffer_append_text(&edit, "Modify only the listed existing tracked paths. Do not commit or push.\n"
+                                    "Task:\n", MAX_DIFF)
+        || !buffer_append_text(&edit, record->task, MAX_DIFF)
+        || !buffer_append_text(&edit, "\nAllowed Git paths:\n", MAX_DIFF)) {
         goto done;
     }
-    code = 125;
-    if (!append_text(&edit, "Modify only the listed existing tracked paths. Do not commit or push.\n"
-                           "Task:\n", MAX_DIFF)
-        || !append_text(&edit, task, MAX_DIFF)
-        || !append_text(&edit, "\nAllowed Git paths:\n", MAX_DIFF)) {
-        goto done;
-    }
-    for (size_t i = 0; paths[i] != NULL; i++) {
-        if (!append_text(&edit, paths[i], MAX_DIFF) || !append_text(&edit, "\n", MAX_DIFF)) {
+    for (size_t i = 0; record->paths[i] != NULL; i++) {
+        if (!buffer_append_text(&edit, record->paths[i], MAX_DIFF)
+            || !buffer_append_text(&edit, "\n", MAX_DIFF)) {
             goto done;
         }
     }
+    if (!process_getenv_utf8("TEAM_CODEX", &binary) || !process_getenv_utf8("TEAM_CODEX_MODEL", &model)) {
+        code = agent_failure(codex, "Codex", 125, "could not read Codex overrides");
+        goto done;
+    }
+    char *args[] = {binary == NULL ? "codex" : binary, "--ask-for-approval", "never", "exec",
+                    "--json", "--sandbox", "workspace-write", "-", NULL, NULL, NULL};
+    if (model != NULL && *model != '\0') {
+        args[7] = "--model";
+        args[8] = model;
+        args[9] = "-";
+    }
+    codex->error = NULL;
+    code = run_agent(base, args, &edit, codex);
 
-    if (!process_getenv_utf8("TEAM_CODEX", &codex_bin)
-        || !process_getenv_utf8("TEAM_CODEX_MODEL", &codex_model)) {
-        fputs("team: could not read Codex overrides\n", stderr);
-        goto done;
-    }
-    char *codex_args[] = {codex_bin == NULL ? "codex" : codex_bin, "--ask-for-approval", "never",
-                          "exec", "--json", "--sandbox", "workspace-write", "-", NULL, NULL, NULL};
-    if (codex_model != NULL && *codex_model != '\0') {
-        codex_args[7] = "--model";
-        codex_args[8] = codex_model;
-        codex_args[9] = "-";
-    }
-    code = run_agent(base, codex_args, &edit, &codex);
-    if (code != 0) {
-        goto done;
-    }
-    code = get_diff(base, head.data, paths, &diff);
-    if (code != 0) {
-        fputs("team: could not collect the selected Git diff (limit 256 KiB)\n", stderr);
-        goto done;
-    }
-    if (diff.size == 0 || memchr(diff.data, '\0', diff.size) != NULL) {
-        fputs("team: no reviewable Git diff for the selected paths\n", stderr);
-        code = RELAY_FAILED;
-        goto done;
-    }
+done:
+    free(binary);
+    free(model);
+    free(edit.data);
+    return code;
+}
 
-    code = 125;
-    const size_t review_limit = MAX_DIFF + MAX_TASK + 1024;
-    if (!append_text(&review, "Requested change (context):\n", review_limit)
-        || !append_text(&review, task, review_limit)
-        || !append_text(&review, "\n\nSelected Git diff:\n", review_limit)
-        || !append(&review, diff.data, diff.size, review_limit)) {
-        goto done;
+static int finish_run(RunRecord *record, const RunStore *store, int code, const char *error)
+{
+    record->exit_code = code;
+    if (code == 0) {
+        record->status = RUN_SUCCEEDED;
+        record->stage = RUN_DONE;
+    } else if (code == 130) {
+        record->status = RUN_CANCELED;
+    } else {
+        record->status = record->stage == RUN_REVIEW ? RUN_REVIEW_FAILED : RUN_EDIT_FAILED;
     }
-    review_dir = process_temp_dir();
-    if (review_dir == NULL) {
-        fputs("team: could not create an isolated review directory\n", stderr);
-        goto done;
+    free(record->error);
+    record->error = error == NULL ? NULL : copy_text(error);
+    if (!save_checkpoint(record, store)) {
+        return code == 0 ? 125 : code;
     }
+    if (code == 0) {
+        review_print(record->review);
+    }
+    return code;
+}
 
-    if (!process_getenv_utf8("TEAM_CLAUDE", &claude_bin)
-        || !process_getenv_utf8("TEAM_CLAUDE_MODEL", &claude_model)) {
-        fputs("team: could not read Claude Code overrides\n", stderr);
+static int review_diff(const RunOptions *base, const RunStore *store, RunRecord *record,
+                       const Buffer *diff)
+{
+    Agent claude = {.claude = true};
+    Buffer prompt = {0};
+    char *directory = NULL, *binary = NULL, *model = NULL;
+    int code = 125;
+    const char *error = "could not build the review prompt";
+    const size_t limit = MAX_DIFF + MAX_TASK + 1024;
+    if (!buffer_append_text(&prompt, "Requested change (context):\n", limit)
+        || !buffer_append_text(&prompt, record->task, limit)
+        || !buffer_append_text(&prompt, "\n\nSelected Git diff:\n", limit)
+        || !buffer_append(&prompt, diff->data, diff->size, limit)) {
         goto done;
     }
-    char *claude_args[] = {claude_bin == NULL ? "claude" : claude_bin,
+    directory = process_temp_dir();
+    if (directory == NULL) {
+        error = "could not create an isolated review directory";
+        goto done;
+    }
+    if (!process_getenv_utf8("TEAM_CLAUDE", &binary) || !process_getenv_utf8("TEAM_CLAUDE_MODEL", &model)) {
+        error = "could not read Claude Code overrides";
+        goto done;
+    }
+    char *args[] = {binary == NULL ? "claude" : binary,
         "-p", "--output-format", "stream-json", "--verbose", "--restricted",
         "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
         "--disallowedTools", "mcp__*", "--disable-slash-commands",
         "--settings", "{\"disableAllHooks\":true}", "--system-prompt", (char *)review_instructions,
         NULL, NULL, NULL};
-    if (claude_model != NULL && *claude_model != '\0') {
-        size_t index = sizeof(claude_args) / sizeof(claude_args[0]) - 3;
-        claude_args[index] = "--model";
-        claude_args[index + 1] = claude_model;
+    if (model != NULL && *model != '\0') {
+        size_t index = sizeof(args) / sizeof(args[0]) - 3;
+        args[index] = "--model";
+        args[index + 1] = model;
     }
     RunOptions reviewer = *base;
-    reviewer.cwd = review_dir;
-    code = run_agent(&reviewer, claude_args, &review, &claude);
+    reviewer.cwd = directory;
+    code = run_agent(&reviewer, args, &prompt, &claude);
+    error = claude.error;
+    if (claude.id != NULL) {
+        free(record->claude_id);
+        record->claude_id = claude.id;
+        claude.id = NULL;
+    }
     if (code == 0) {
-        review_print(claude.review);
+        free(record->review);
+        record->review = claude.review;
+        claude.review = NULL;
     }
 
 done:
-    if (review_dir != NULL) {
-        process_remove_temp_dir(review_dir);
-        free(review_dir);
+    if (error != claude.error) {
+        fprintf(stderr, "team: %s\n", error);
     }
-    destroy_agent(&codex);
+    if (directory != NULL) {
+        process_remove_temp_dir(directory);
+    }
+    free(directory);
+    free(binary);
+    free(model);
+    free(prompt.data);
     destroy_agent(&claude);
+    return finish_run(record, store, code, error);
+}
+
+int run_relay(const RunOptions *base, const char *task, char **paths)
+{
+    if (*task == '\0' || strlen(task) > MAX_TASK || paths[0] == NULL) {
+        fputs("team: supply a task (up to 16 KiB) and at least one tracked path\n", stderr);
+        return 2;
+    }
+    RunStore store = {0};
+    RunRecord record = {0};
+    RunLock lock;
+    bool locked = false;
+    Buffer head = {0}, diff = {0};
+    const char *error = NULL;
+    Agent codex = {0};
+    int code = resolve_store(base, &store, true);
+    if (code != 0) {
+        goto done;
+    }
+    code = lock_store(&store, &lock);
+    if (code != 0) {
+        goto done;
+    }
+    locked = true;
+    code = preflight(base, &head);
+    if (code != 0) {
+        goto done;
+    }
+    if (!run_record_create(&record, &store, task, head.data, paths)) {
+        fputs("team: could not create the task record\n", stderr);
+        code = 125;
+        goto done;
+    }
+    if (!save_checkpoint(&record, &store)) {
+        code = 125;
+        goto done;
+    }
+    fprintf(stderr, "team: run %s\n", record.id);
+    code = edit_paths(base, &record, &codex);
+    record.codex_id = codex.id;
+    codex.id = NULL;
+    if (code != 0) {
+        code = finish_run(&record, &store, code, codex.error);
+        goto done;
+    }
+    record.stage = RUN_DIFF;
+    if (!save_checkpoint(&record, &store)) {
+        code = 125;
+        goto done;
+    }
+    code = gather_diff(base, &record, &diff, &error);
+    if (code != 0) {
+        code = finish_run(&record, &store, code, error);
+        goto done;
+    }
+    record.stage = RUN_REVIEW;
+    code = save_checkpoint(&record, &store) ? review_diff(base, &store, &record, &diff) : 125;
+
+done:
+    if (locked) {
+        run_files_unlock(lock);
+    }
+    run_store_close(&store);
+    run_record_free(&record);
+    destroy_agent(&codex);
     free(head.data);
     free(diff.data);
-    free(edit.data);
-    free(review.data);
-    free(codex_bin);
-    free(codex_model);
-    free(claude_bin);
-    free(claude_model);
+    return code;
+}
+
+static int find_run(const RunStore *store, RunRecord *record, const char *id,
+                    RecentRuns *recent)
+{
+    if (id == NULL) {
+        if (run_store_recent(store, recent) != 0) {
+            fputs("team: could not list task records\n", stderr);
+            return 125;
+        }
+        if (recent->count == 0) {
+            return 1;
+        }
+        id = recent->ids[0];
+    }
+    int result = run_record_read(record, store, id);
+    if (result == 1) {
+        fputs("team: task record not found\n", stderr);
+        return 1;
+    }
+    if (result != 0) {
+        fputs("team: could not read the task record\n", stderr);
+        return 125;
+    }
+    return 0;
+}
+
+static void print_field(const char *name, const char *text)
+{
+    printf("%s: ", name);
+    for (const unsigned char *p = (const unsigned char *)(text == NULL ? "(none)" : text); *p; p++) {
+        if (*p < 32 || *p == 127) {
+            printf("\\x%02x", (unsigned)*p);
+        } else {
+            putchar(*p);
+        }
+    }
+    putchar('\n');
+}
+
+static void print_record(const RunRecord *record, bool detailed)
+{
+    print_field("run_id", record->id);
+    print_field("status", run_status_name(record->status));
+    print_field("stage", run_stage_name(record->stage));
+    puts("paths:");
+    for (size_t i = 0; record->paths[i] != NULL; i++) {
+        print_field("  path", record->paths[i]);
+    }
+    print_field("task", record->task);
+    print_field("codex_session_id", record->codex_id);
+    print_field("claude_session_id", record->claude_id);
+    printf("exit_code: %d\nretry_count: %u\n", record->exit_code, record->retry_count);
+    print_field("error", record->error);
+    print_field("retryable", run_can_retry(record) ? "yes" : "no");
+    if (detailed) {
+        print_field("head", record->head);
+        print_field("created_at", record->created_at);
+        print_field("updated_at", record->updated_at);
+        if (record->review != NULL && record->status == RUN_SUCCEEDED) {
+            review_print(record->review);
+        }
+    }
+}
+
+int run_status(const RunOptions *base, const char *id)
+{
+    RunStore store = {0};
+    RunRecord record = {0};
+    RecentRuns recent = {0};
+    int code = resolve_store(base, &store, false);
+    if (code == 0) {
+        code = find_run(&store, &record, id, &recent);
+        if (code == 0) {
+            print_record(&record, id != NULL);
+            if (id == NULL) {
+                puts("recent runs:");
+                for (size_t i = 0; i < recent.count; i++) {
+                    RunRecord entry = {0};
+                    int loaded = run_record_read(&entry, &store, recent.ids[i]);
+                    printf("  %s  %s\n", recent.ids[i],
+                           loaded == 0 ? run_status_name(entry.status) : "(unreadable)");
+                    run_record_free(&entry);
+                }
+            }
+        } else if (code == 1 && id == NULL && recent.count == 0) {
+            puts("No task records yet.");
+            code = 0;
+        }
+    }
+    run_record_free(&record);
+    run_store_close(&store);
+    return code;
+}
+
+int run_retry(const RunOptions *base, const char *id)
+{
+    RunStore store = {0};
+    RunRecord record = {0};
+    RecentRuns recent = {0};
+    RunLock lock;
+    bool locked = false;
+    Buffer head = {0}, diff = {0};
+    const char *error = NULL;
+    int code = resolve_store(base, &store, false);
+    if (code != 0) {
+        goto done;
+    }
+    code = find_run(&store, &record, id, &recent);
+    if (code != 0) {
+        if (id == NULL && recent.count == 0 && code == 1) {
+            fputs("team: no task records to retry\n", stderr);
+        }
+        goto done;
+    }
+    code = lock_store(&store, &lock);
+    if (code != 0) {
+        goto done;
+    }
+    locked = true;
+    /* A run may have finished between the first read and locking the worktree. */
+    run_record_free(&record);
+    recent = (RecentRuns){0};
+    code = find_run(&store, &record, id, &recent);
+    if (code != 0) {
+        goto done;
+    }
+    if (!run_can_retry(&record) || record.retry_count == UINT_MAX) {
+        fprintf(stderr, "team: run %s (%s/%s) cannot be retried\n",
+                record.id, run_status_name(record.status), run_stage_name(record.stage));
+        code = RELAY_FAILED;
+        goto done;
+    }
+    if (!read_head(base, &head, &code)) {
+        fputs("team: could not read current HEAD\n", stderr);
+        goto done;
+    }
+    if (strcmp(record.head, head.data) != 0) {
+        fputs("team: current HEAD differs from the recorded HEAD\n", stderr);
+        code = RELAY_FAILED;
+        goto done;
+    }
+    char *root_args[] = {"git", "rev-parse", "--show-prefix", NULL};
+    Buffer prefix = {0};
+    code = capture_git(base, root_args, &prefix);
+    if (code == 0 && (prefix.data == NULL || prefix.data[strspn(prefix.data, "\r\n")] != '\0')) {
+        fputs("team: retry needs the root of the Git worktree\n", stderr);
+        code = RELAY_FAILED;
+    }
+    free(prefix.data);
+    if (code != 0) {
+        goto done;
+    }
+    code = gather_diff(base, &record, &diff, &error);
+    if (code != 0) {
+        goto done;
+    }
+    free(head.data);
+    head = (Buffer){0};
+    if (!read_head(base, &head, &code)) {
+        fputs("team: could not verify HEAD after collecting the diff\n", stderr);
+        goto done;
+    }
+    if (strcmp(record.head, head.data) != 0) {
+        fputs("team: HEAD changed while collecting the diff\n", stderr);
+        code = RELAY_FAILED;
+        goto done;
+    }
+
+    record.retry_count++;
+    record.status = RUN_RUNNING;
+    record.stage = RUN_REVIEW;
+    record.exit_code = 0;
+    free(record.error);
+    record.error = NULL;
+    if (!save_checkpoint(&record, &store)) {
+        code = 125;
+        goto done;
+    }
+    fprintf(stderr, "team: retrying review for run %s\n", record.id);
+    code = review_diff(base, &store, &record, &diff);
+
+done:
+    if (locked) {
+        run_files_unlock(lock);
+    }
+    run_store_close(&store);
+    run_record_free(&record);
+    free(head.data);
+    free(diff.data);
     return code;
 }

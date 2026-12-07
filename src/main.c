@@ -44,7 +44,9 @@ static bool interrupted(void)
 static int usage(FILE *stream)
 {
     fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n"
-          "       team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]\n",
+          "       team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]\n"
+          "       team status --cwd REPO [--run ID]\n"
+          "       team retry --cwd REPO [--run ID] [--timeout-ms N]\n",
           stream);
     return stream == stdout ? 0 : 2;
 }
@@ -54,13 +56,20 @@ static int command_main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
         return usage(stdout);
     }
-    bool relay = argc >= 2 && strcmp(argv[1], "relay") == 0;
-    if (argc < 2 || (!relay && strcmp(argv[1], "run") != 0)) {
+    if (argc < 2) {
+        return usage(stderr);
+    }
+    bool run = strcmp(argv[1], "run") == 0;
+    bool relay = strcmp(argv[1], "relay") == 0;
+    bool status = strcmp(argv[1], "status") == 0;
+    bool retry = strcmp(argv[1], "retry") == 0;
+    if (!run && !relay && !status && !retry) {
         return usage(stderr);
     }
 
     RunOptions options = {.timeout_ms = 300000, .interrupted = interrupted};
     const char *task = NULL;
+    const char *run_id = NULL;
     int index = 2;
     while (index < argc && strcmp(argv[index], "--") != 0) {
         const char *name = argv[index++];
@@ -72,7 +81,9 @@ static int command_main(int argc, char **argv)
             options.cwd = value;
         } else if (relay && strcmp(name, "--task") == 0) {
             task = value;
-        } else if (strcmp(name, "--timeout-ms") == 0) {
+        } else if ((status || retry) && strcmp(name, "--run") == 0 && *value != '\0') {
+            run_id = value;
+        } else if (!status && strcmp(name, "--timeout-ms") == 0) {
             errno = 0;
             unsigned long long ms = strtoull(value, NULL, 10);
             if (!*value || value[strspn(value, "0123456789")] != '\0'
@@ -84,11 +95,13 @@ static int command_main(int argc, char **argv)
             return usage(stderr);
         }
     }
-    if (index + 1 >= argc || argv[index + 1][0] == '\0') {
+    if ((run || relay) && (index + 1 >= argc || argv[index + 1][0] == '\0')) {
         return usage(stderr);
     }
-    options.args = &argv[index + 1];
-    if (relay && (options.cwd == NULL || options.cwd[0] == '\0' || task == NULL)) {
+    if (!run && (options.cwd == NULL || options.cwd[0] == '\0')) {
+        return usage(stderr);
+    }
+    if ((relay && task == NULL) || ((status || retry) && index != argc)) {
         return usage(stderr);
     }
 
@@ -108,6 +121,13 @@ static int command_main(int argc, char **argv)
         return 125;
     }
 #endif
+    if (status) {
+        return run_status(&options, run_id);
+    }
+    if (retry) {
+        return run_retry(&options, run_id);
+    }
+    options.args = &argv[index + 1];
     return relay ? run_relay(&options, task, options.args) : run_process(&options);
 }
 

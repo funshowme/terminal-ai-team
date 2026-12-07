@@ -189,6 +189,24 @@ bool json_is(Json value, const char *literal)
         && memcmp(value.begin, literal, length) == 0;
 }
 
+Json json_items(Json array)
+{
+    return array.begin != NULL && *array.begin == '['
+        ? (Json){space(array.begin + 1), array.end} : (Json){0};
+}
+
+Json json_next(Json *items)
+{
+    const char *begin = items->begin;
+    if (begin == NULL || *begin == ']') {
+        return (Json){0};
+    }
+    const char *end = value_end(begin, 0);
+    const char *delimiter = space(end);
+    items->begin = *delimiter == ',' ? space(delimiter + 1) : delimiter;
+    return (Json){begin, end};
+}
+
 bool json_empty_array(Json value)
 {
     return value.begin != NULL && *value.begin == '[' && *space(value.begin + 1) == ']';
