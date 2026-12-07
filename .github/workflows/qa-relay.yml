@@ -1,0 +1,71 @@
+name: Independent relay QA
+
+on:
+  push:
+    branches: [wip/qa]
+    paths:
+      - .github/workflows/qa-relay.yml
+      - tests/qa/**
+
+permissions:
+  contents: read
+
+env:
+  BACKEND_REF: 31a1136e9e7bad3998b58eb18a538cd4661203a6
+  PYTHONUTF8: "1"
+
+jobs:
+  relay-qa:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BACKEND_REF }}
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build pinned backend and native QA provider
+        run: |
+          cmake -S backend -B backend-build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/backend-bin" "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$PWD/backend-bin"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build backend-build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S tests/qa -B qa-build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/qa-bin" "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$PWD/qa-bin"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build qa-build --config Release
+      - name: Run existing process and relay tests
+        run: ctest --test-dir backend-build -C Release --output-on-failure
+      - name: Run ten independent offline relay cases
+        run: |
+          $suffix = if ($IsWindows) { '.exe' } else { '' }
+          $python = (Get-Command python).Source
+          python -B tests/qa/relay_check.py --adapter $python -B (Join-Path $PWD 'tests/qa/terminal_adapter.py') (Join-Path $PWD "backend-bin/team$suffix") (Join-Path $PWD "qa-bin/terminal_qa_mock$suffix")
+      - name: Check both Windows Unicode CLI overrides separately
+        if: runner.os == 'Windows'
+        run: |
+          $python = (Get-Command python).Source
+          $adapter = Join-Path $PWD 'tests/qa/terminal_adapter.py'
+          $team = Join-Path $PWD 'backend-bin/team.exe'
+          $mock = Join-Path $PWD 'qa-bin/terminal_qa_mock.exe'
+          $directory = Join-Path $PWD 'qa-bin/中文 路徑'
+          [IO.Directory]::CreateDirectory($directory) | Out-Null
+          $unicode = Join-Path $directory '模擬 CLI.exe'
+          Copy-Item -LiteralPath $mock -Destination $unicode
+          Write-Output 'Unicode path for Codex only'
+          python -B tests/qa/relay_check.py --case success --adapter $python -B $adapter $team $unicode $mock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output 'Unicode path for Claude only'
+          python -B tests/qa/relay_check.py --case success --adapter $python -B $adapter $team $mock $unicode

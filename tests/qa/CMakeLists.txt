@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.20)
+project(terminal_ai_team_qa LANGUAGES C)
+
+add_executable(terminal_qa_mock provider_entry.c)
+set_target_properties(terminal_qa_mock PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(MSVC)
+  target_compile_options(terminal_qa_mock PRIVATE /W4)
+else()
+  target_compile_options(terminal_qa_mock PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+if(MINGW)
+  target_link_options(terminal_qa_mock PRIVATE -municode)
+elseif(NOT WIN32)
+  target_compile_definitions(terminal_qa_mock PRIVATE _POSIX_C_SOURCE=200809L)
+endif()

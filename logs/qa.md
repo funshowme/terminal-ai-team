@@ -14,3 +14,8 @@
 - 本機 Windows 使用兩套真實 CLI 與 Codex 模型 `gpt-5.6-sol`，Terminal 回傳 0，顯示兩家不同的會話 ID（已脫敏）與非空審查。只有中文測資的指定列有變更，Git 提交與索引未變。當次 smoke patch SHA-256 為 `18deb3f7ab51e076103eaf4ff0a42d2f3af7bc04d73aca3c5f48a3926cbe67ae`。
 - [受驗後端 CI](https://github.com/funshowme/terminal-ai-team/actions/runs/47817052297) 確認 Windows 14/14、Linux 15/15、macOS 15/15，均包含原有 `team run` 的 5 案。自建的 10 案未在 macOS 執行，預設 Codex 模型也未重跑。
 - **P1｜Windows CLI 覆寫路徑含中文時無法啟動。** 同一原生 mock 在英文含空格路徑通過。只換成 `中文 路徑/模擬 CLI.exe`，以 `TEAM_CODEX` 指定時停在 Codex，以 `TEAM_CLAUDE` 指定時停在 Claude，均為 125。中文測試 repo 與檔名通過。重現命令見 `tests/qa/README.md`；請查 `src/relay.c` 讀取環境變數後傳給 Windows UTF-8 程序啟動器的編碼，再複測兩個階段。
+
+## 2026-12-07｜Windows 中文執行檔回歸與三平台 QA
+
+- 🟡 進行中。另建獨立工作樹驗收 `31a1136`，先複測 Windows 兩家 CLI 中文路徑，再從 `wip/qa` 啟動獨立三平台 workflow。真實 CLI 沿用前輪結果。
+- Windows 本機 MinGW 已建置，獨立離線 10/10；同一原生 mock 換成中文路徑，僅指定給 Codex 或僅指定給 Claude 都完整接力（各 1/1）。接下來等三平台執行，補上 macOS 實測結果。
