@@ -50,3 +50,7 @@
 ## 2026-12-08 00:46 後端交付 f30795a（四家 AI 接力），轉交 QA 獨立驗收
 - 後端工程師交付 wip/backend-multi-cli @ f30795a：支援 codex/claude/agy/opencode 四家可插拔 --editor/--reviewer 與 team retry --reviewer 換審查 AI，Windows CTest 29/29、WSL 31/31、三平台 GitHub Actions CI (47869302985) 全綠，並實測通過本機真實 opencode 隔離審查（本機 agy 尚未登入）。
 - 已核對桌面 main (32abb10) 未變動，並派測試和部屬工程師進行獨立離線驗收、跨組合與中文路徑檢查、真實 opencode 換手重試實測與三平台 CI 複查。
+
+## 2026-12-08 00:52 里程碑 2-2 獨立驗收通過，已開草稿 PR #3
+- 測試和部屬工程師完成 wip/backend-multi-cli @ f30795a 獨立驗收（Status: done，0 缺陷）：Windows CTest 29/29、Windows/WSL 獨立接力 10/10 + status/retry 5/5 + multi_cli (Win 6/6, WSL 5/5) 全過；跑通 Windows 真實 opencode 換手重試（自動解析 opencode.cmd）；三平台官方 CI (47869302985) 全綠（Ubuntu 17s、Windows 53s、macOS 28s）。
+- 已建立草稿 PR #3 (https://github.com/funshowme/terminal-ai-team/pull/3)，待 Sean 決定是否合併或先試玩。
