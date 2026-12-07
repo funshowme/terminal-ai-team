@@ -8,3 +8,10 @@
 - macOS 尚未執行測試。專案尚無遠端儲存庫。下一步接上 Codex 與 Claude Code，保存對話 ID 並驗證一次交接。
 - 依 Sean 指定，將桌面的 terminal project 設為後續開發目錄。已在該路徑重建，Windows 與 Ubuntu（WSL）各通過 5 項測試。
 - Sean 建立 funshowme/terminal-ai-team。已連結桌面專案到 origin，將 C17 骨架、測試與三平台工作流程納入初次提交。
+
+### Codex 與 Claude Code 接力開工
+
+- 首次提交已上 GitHub，Windows、Linux、macOS 建置與測試通過。
+- 後端工程師負責 C17 接力實作，分支 wip/backend。驗收目標是 Codex 實作、Claude Code 唯讀審查、保留對話 ID，並處理失敗與取消。
+- 測試工程師先準備隔離測資與失敗情境，分支 wip/qa。收到實作分支和命令契約後，由我安排整合驗收。
+- Sean 已調整模型，兩項工作已排入各自的隊列。等待隊友交件。
