@@ -71,3 +71,8 @@
 ## 2026-12-08 01:27 里程碑 3-1 獨立驗收通過，已開草稿 PR #4
 - 測試和部屬工程師完成 wip/backend-handoff-send @ fb050fb 獨立驗收（Status: done，0 缺陷，紀錄已推至 origin/wip/qa @ 3b23a8c）：Windows CTest 35/35、Windows/WSL 獨立套件全過、Windows 真實 opencode 審查 team send 實測通過。
 - 已建立草稿 PR #4 (https://github.com/funshowme/terminal-ai-team/pull/4) 並重觸發三平台 CI，待 Sean 決定是否合併或先試玩。
+
+## 2026-12-08 01:31 PR #4 已合併同步，里程碑 3-2（終端機分欄工作台）開工
+- Sean 授權直接往下做並合併推送，去休息。
+- PR #4 已合併至 origin/main (6f8667b5cd3976b3d0ea941ff7d59e21fc4a1ab2)，桌面專案已自動快轉同步並通過 Windows CTest 35/35。
+- 已派工給後端工程師於獨立分支 wip/backend-tui 實作純 C17 終端機左右分欄工作台 team ui（零外部套件、支援鍵盤切換／捲動／新建任務／補充指示／重試審查與 --render-once 跨平台測試）。
