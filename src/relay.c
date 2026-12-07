@@ -1,11 +1,11 @@
 #include "relay.h"
-#include "json.h"
+#include "agent.h"
 #include "buffer.h"
-#include "run_store.h"
+#include "json.h"
 #include "process.h"
 #include "review_output.h"
+#include "run_store.h"
 
-#include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,136 +28,7 @@ static int capture_git(const RunOptions *base, char **args, Buffer *output)
     return run_process(&options);
 }
 
-typedef struct {
-    bool claude;
-    bool completed;
-    bool failed;
-    bool unsafe;
-    bool invalid;
-    bool initialized;
-    bool quota;
-    bool auth;
-    bool model;
-    bool certificate;
-    const char *error;
-    char *id;
-    char *review;
-    Buffer line;
-    Buffer diagnostic;
-} Agent;
-
-static void classify(Agent *agent, const char *message)
-{
-    if (message == NULL) {
-        return;
-    }
-    char lower[8192];
-    size_t i = 0;
-    for (; message[i] != '\0' && i < sizeof(lower) - 1; i++) {
-        lower[i] = (char)tolower((unsigned char)message[i]);
-    }
-    lower[i] = '\0';
-    agent->auth |= strstr(lower, "not logged in") != NULL
-        || strstr(lower, "not authenticated") != NULL || strstr(lower, "unauthorized") != NULL
-        || strstr(lower, "authentication") != NULL || strstr(lower, "invalid api key") != NULL
-        || strstr(lower, "please run /login") != NULL || strstr(lower, "please log in") != NULL
-        || strstr(lower, "login required") != NULL || strstr(lower, "auth_required") != NULL
-        || strstr(lower, "401") != NULL;
-    agent->quota |= strstr(lower, "quota") != NULL || strstr(lower, "rate limit") != NULL
-        || strstr(lower, "rate_limit") != NULL || strstr(lower, "usage limit") != NULL
-        || strstr(lower, "hit your limit") != NULL || strstr(lower, "out of credits") != NULL
-        || strstr(lower, "credit balance") != NULL || strstr(lower, "429") != NULL
-        || strstr(lower, "budget") != NULL;
-    agent->model |= strstr(lower, "model_not_found") != NULL
-        || strstr(lower, "model_not_in_accessible_catalog") != NULL;
-    agent->certificate |= strstr(lower, "certificate") != NULL
-        && (strstr(lower, "ssl") != NULL || strstr(lower, "tls") != NULL
-            || strstr(lower, "verify") != NULL);
-}
-
-static void classify_json(Agent *agent, Json value)
-{
-    char *message = json_string(value);
-    if (message != NULL) {
-        classify(agent, message);
-    } else if (value.begin != NULL) {
-        char raw[8192];
-        size_t length = (size_t)(value.end - value.begin);
-        if (length >= sizeof(raw)) {
-            length = sizeof(raw) - 1;
-        }
-        memcpy(raw, value.begin, length);
-        raw[length] = '\0';
-        classify(agent, raw);
-    }
-    free(message);
-}
-
-static void record_id(Agent *agent, Json value)
-{
-    char *id = json_string(value);
-    if (id == NULL || *id == '\0' || strlen(id) > 128
-        || id[strspn(id, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-")] != '\0'
-        || (agent->id != NULL && strcmp(agent->id, id) != 0)) {
-        agent->invalid = true;
-    } else if (agent->id == NULL) {
-        agent->id = id;
-        return;
-    }
-    free(id);
-}
-
-static void codex_event(Agent *agent, Json event, Json type)
-{
-    if (json_is(type, "\"thread.started\"")) {
-        record_id(agent, json_member(event, "thread_id"));
-    } else if (json_is(type, "\"turn.completed\"")) {
-        agent->completed = true;
-    } else if (json_is(type, "\"turn.failed\"") || json_is(type, "\"error\"")) {
-        if (json_is(type, "\"turn.failed\"")) {
-            agent->failed = true;
-        }
-        Json error = json_member(event, "error");
-        classify_json(agent, json_member(event, "message"));
-        classify_json(agent, json_member(error, "message"));
-        classify_json(agent, json_member(error, "code"));
-    }
-}
-
-static void claude_event(Agent *agent, Json event, Json type)
-{
-    Json subtype = json_member(event, "subtype");
-    if (json_is(type, "\"system\"") && json_is(subtype, "\"init\"")) {
-        record_id(agent, json_member(event, "session_id"));
-        agent->initialized = true;
-        agent->unsafe = !json_empty_array(json_member(event, "tools"))
-            || !json_empty_array(json_member(event, "mcp_servers"));
-    } else if (json_is(type, "\"result\"")) {
-        record_id(agent, json_member(event, "session_id"));
-        if (agent->completed || !agent->initialized) {
-            agent->invalid = true;
-        }
-        agent->completed = true;
-        agent->failed = !json_is(subtype, "\"success\"")
-            || !json_is(json_member(event, "is_error"), "false");
-        Json review = json_member(event, "result");
-        if (agent->failed) {
-            classify_json(agent, review);
-            classify_json(agent, subtype);
-            classify_json(agent, json_member(event, "errors"));
-        } else {
-            free(agent->review);
-            agent->review = json_string(review);
-        }
-    } else if (json_is(type, "\"rate_limit_event\"")) {
-        Json info = json_member(event, "rate_limit_info");
-        agent->quota |= json_is(json_member(info, "status"), "\"rejected\"");
-    } else if (json_is(type, "\"assistant\"")) {
-        classify_json(agent, json_member(event, "error"));
-    }
-}
-
-static bool parse_line(Agent *agent)
+static bool parse_line(AgentState *agent)
 {
     if (agent->line.size == 0 || agent->line.data[0] == '\r') {
         return true;
@@ -165,21 +36,16 @@ static bool parse_line(Agent *agent)
     Json event = json_parse(agent->line.data);
     Json type = json_member(event, "type");
     if (!json_has_string(type)) {
-        classify(agent, agent->line.data);
+        agent_classify(agent, agent->line.data);
         agent->invalid = true;
         return true;
     }
-    if (agent->claude) {
-        claude_event(agent, event, type);
-    } else {
-        codex_event(agent, event, type);
-    }
-    return !agent->unsafe;
+    return agent_handle_event(agent, event, type);
 }
 
 static bool agent_output(void *context, int stream, const char *bytes, size_t length)
 {
-    Agent *agent = context;
+    AgentState *agent = context;
     if (stream != 0) {
         size_t room = 8191 - agent->diagnostic.size;
         return buffer_append(&agent->diagnostic, bytes, length < room ? length : room, 8191);
@@ -205,14 +71,14 @@ static bool agent_output(void *context, int stream, const char *bytes, size_t le
     return true;
 }
 
-static int agent_failure(Agent *agent, const char *name, int code, const char *message)
+static int agent_failure(AgentState *agent, const char *name, int code, const char *message)
 {
     agent->error = message;
     fprintf(stderr, "team: %s %s\n", name, message);
     return code;
 }
 
-static int run_agent(const RunOptions *base, char **args, const Buffer *input, Agent *agent)
+static int run_agent(const RunOptions *base, char **args, const Buffer *input, AgentState *agent)
 {
     RunOptions options = *base;
     options.args = args;
@@ -220,12 +86,13 @@ static int run_agent(const RunOptions *base, char **args, const Buffer *input, A
     options.input_size = input->size;
     options.output = agent_output;
     options.context = agent;
-    const char *name = agent->claude ? "Claude Code" : "Codex";
+    const char *name = agent_kind_display(agent->kind);
     fprintf(stderr, "team: starting %s\n", name);
     int code = run_process(&options);
     if (agent->line.size != 0 && !agent->unsafe && !agent->invalid) {
         parse_line(agent);
     }
+    agent_finalize_review(agent);
     if (agent->id != NULL) {
         printf("%s conversation: %s\n", name, agent->id);
         fflush(stdout);
@@ -238,13 +105,10 @@ static int run_agent(const RunOptions *base, char **args, const Buffer *input, A
     if (code == 124 || code == 130) {
         return agent_failure(agent, name, code, code == 124 ? "timed out" : "cancelled");
     }
-    bool success = code == 0 && !agent->invalid && !agent->failed && agent->completed
-        && agent->id != NULL && (!agent->claude || (agent->review != NULL
-                                                   && agent->review[strspn(agent->review, " \t\r\n")] != '\0'));
-    if (success) {
+    if (agent_succeeded(agent, code)) {
         return 0;
     }
-    classify(agent, agent->diagnostic.data);
+    agent_classify(agent, agent->diagnostic.data);
     if (agent->auth) {
         return agent_failure(agent, name, RELAY_AUTH,
                              "authentication failed; check its CLI sign-in");
@@ -261,14 +125,6 @@ static int run_agent(const RunOptions *base, char **args, const Buffer *input, A
                                                  : "did not return a successful JSON result";
     fprintf(stderr, "team: %s %s (exit %d)\n", name, agent->error, code);
     return code == 125 ? code : RELAY_FAILED;
-}
-
-static void destroy_agent(Agent *agent)
-{
-    free(agent->id);
-    free(agent->review);
-    free(agent->line.data);
-    free(agent->diagnostic.data);
 }
 
 static const char *review_instructions =
@@ -405,14 +261,16 @@ static int gather_diff(const RunOptions *base, RunRecord *record, Buffer *diff,
     return code;
 }
 
-static int edit_paths(const RunOptions *base, RunRecord *record, Agent *codex)
+static int edit_paths(const RunOptions *base, RunRecord *record, AgentState *editor)
 {
     Buffer edit = {0};
     char *binary = NULL, *model = NULL;
     int code = 125;
-    codex->error = "could not build the editing prompt";
+    editor->kind = record->editor;
+    editor->role = AGENT_ROLE_EDITOR;
+    editor->error = "could not build the editing prompt";
     if (!buffer_append_text(&edit, "Modify only the listed existing tracked paths. Do not commit or push.\n"
-                                    "Task:\n", MAX_DIFF)
+                                   "Task:\n", MAX_DIFF)
         || !buffer_append_text(&edit, record->task, MAX_DIFF)
         || !buffer_append_text(&edit, "\nAllowed Git paths:\n", MAX_DIFF)) {
         goto done;
@@ -423,19 +281,19 @@ static int edit_paths(const RunOptions *base, RunRecord *record, Agent *codex)
             goto done;
         }
     }
-    if (!process_getenv_utf8("TEAM_CODEX", &binary) || !process_getenv_utf8("TEAM_CODEX_MODEL", &model)) {
-        code = agent_failure(codex, "Codex", 125, "could not read Codex overrides");
+    if (!process_getenv_utf8(agent_bin_env(record->editor), &binary)
+        || !process_getenv_utf8(agent_model_env(record->editor), &model)) {
+        code = agent_failure(editor, agent_kind_display(record->editor), 125,
+                             "could not read CLI overrides");
         goto done;
     }
-    char *args[] = {binary == NULL ? "codex" : binary, "--ask-for-approval", "never", "exec",
-                    "--json", "--sandbox", "workspace-write", "-", NULL, NULL, NULL};
-    if (model != NULL && *model != '\0') {
-        args[7] = "--model";
-        args[8] = model;
-        args[9] = "-";
+    char *args[24];
+    if (agent_build_args(record->editor, AGENT_ROLE_EDITOR, binary, model,
+                         review_instructions, args, sizeof(args) / sizeof(args[0])) == 0) {
+        goto done;
     }
-    codex->error = NULL;
-    code = run_agent(base, args, &edit, codex);
+    editor->error = NULL;
+    code = run_agent(base, args, &edit, editor);
 
 done:
     free(binary);
@@ -461,7 +319,7 @@ static int finish_run(RunRecord *record, const RunStore *store, int code, const 
         return code == 0 ? 125 : code;
     }
     if (code == 0) {
-        review_print(record->review);
+        review_print_for(agent_kind_display(record->reviewer), record->review);
     }
     return code;
 }
@@ -469,13 +327,17 @@ static int finish_run(RunRecord *record, const RunStore *store, int code, const 
 static int review_diff(const RunOptions *base, const RunStore *store, RunRecord *record,
                        const Buffer *diff)
 {
-    Agent claude = {.claude = true};
+    AgentState reviewer_agent = {.kind = record->reviewer, .role = AGENT_ROLE_REVIEWER};
     Buffer prompt = {0};
     char *directory = NULL, *binary = NULL, *model = NULL;
     int code = 125;
     const char *error = "could not build the review prompt";
-    const size_t limit = MAX_DIFF + MAX_TASK + 1024;
-    if (!buffer_append_text(&prompt, "Requested change (context):\n", limit)
+    const size_t limit = MAX_DIFF + MAX_TASK + 2048;
+    bool prepend_instructions = record->reviewer != AGENT_CLAUDE;
+    if ((prepend_instructions
+         && (!buffer_append_text(&prompt, review_instructions, limit)
+             || !buffer_append_text(&prompt, "\n\n", limit)))
+        || !buffer_append_text(&prompt, "Requested change (context):\n", limit)
         || !buffer_append_text(&prompt, record->task, limit)
         || !buffer_append_text(&prompt, "\n\nSelected Git diff:\n", limit)
         || !buffer_append(&prompt, diff->data, diff->size, limit)) {
@@ -486,38 +348,33 @@ static int review_diff(const RunOptions *base, const RunStore *store, RunRecord 
         error = "could not create an isolated review directory";
         goto done;
     }
-    if (!process_getenv_utf8("TEAM_CLAUDE", &binary) || !process_getenv_utf8("TEAM_CLAUDE_MODEL", &model)) {
-        error = "could not read Claude Code overrides";
+    if (!process_getenv_utf8(agent_bin_env(record->reviewer), &binary)
+        || !process_getenv_utf8(agent_model_env(record->reviewer), &model)) {
+        error = "could not read reviewer CLI overrides";
         goto done;
     }
-    char *args[] = {binary == NULL ? "claude" : binary,
-        "-p", "--output-format", "stream-json", "--verbose", "--restricted",
-        "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
-        "--disallowedTools", "mcp__*", "--disable-slash-commands",
-        "--settings", "{\"disableAllHooks\":true}", "--system-prompt", (char *)review_instructions,
-        NULL, NULL, NULL};
-    if (model != NULL && *model != '\0') {
-        size_t index = sizeof(args) / sizeof(args[0]) - 3;
-        args[index] = "--model";
-        args[index + 1] = model;
+    char *args[24];
+    if (agent_build_args(record->reviewer, AGENT_ROLE_REVIEWER, binary, model,
+                         review_instructions, args, sizeof(args) / sizeof(args[0])) == 0) {
+        goto done;
     }
     RunOptions reviewer = *base;
     reviewer.cwd = directory;
-    code = run_agent(&reviewer, args, &prompt, &claude);
-    error = claude.error;
-    if (claude.id != NULL) {
-        free(record->claude_id);
-        record->claude_id = claude.id;
-        claude.id = NULL;
+    code = run_agent(&reviewer, args, &prompt, &reviewer_agent);
+    error = reviewer_agent.error;
+    if (reviewer_agent.id != NULL) {
+        free(record->reviewer_id);
+        record->reviewer_id = reviewer_agent.id;
+        reviewer_agent.id = NULL;
     }
     if (code == 0) {
         free(record->review);
-        record->review = claude.review;
-        claude.review = NULL;
+        record->review = reviewer_agent.review;
+        reviewer_agent.review = NULL;
     }
 
 done:
-    if (error != claude.error) {
+    if (error != reviewer_agent.error) {
         fprintf(stderr, "team: %s\n", error);
     }
     if (directory != NULL) {
@@ -527,11 +384,12 @@ done:
     free(binary);
     free(model);
     free(prompt.data);
-    destroy_agent(&claude);
+    agent_state_destroy(&reviewer_agent);
     return finish_run(record, store, code, error);
 }
 
-int run_relay(const RunOptions *base, const char *task, char **paths)
+int run_relay(const RunOptions *base, AgentKind editor_kind, AgentKind reviewer_kind,
+              const char *task, char **paths)
 {
     if (*task == '\0' || strlen(task) > MAX_TASK || paths[0] == NULL) {
         fputs("team: supply a task (up to 16 KiB) and at least one tracked path\n", stderr);
@@ -543,7 +401,7 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
     bool locked = false;
     Buffer head = {0}, diff = {0};
     const char *error = NULL;
-    Agent codex = {0};
+    AgentState editor = {0};
     int code = resolve_store(base, &store, true);
     if (code != 0) {
         goto done;
@@ -557,7 +415,7 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
     if (code != 0) {
         goto done;
     }
-    if (!run_record_create(&record, &store, task, head.data, paths)) {
+    if (!run_record_create(&record, &store, editor_kind, reviewer_kind, task, head.data, paths)) {
         fputs("team: could not create the task record\n", stderr);
         code = 125;
         goto done;
@@ -567,11 +425,11 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
         goto done;
     }
     fprintf(stderr, "team: run %s\n", record.id);
-    code = edit_paths(base, &record, &codex);
-    record.codex_id = codex.id;
-    codex.id = NULL;
+    code = edit_paths(base, &record, &editor);
+    record.editor_id = editor.id;
+    editor.id = NULL;
     if (code != 0) {
-        code = finish_run(&record, &store, code, codex.error);
+        code = finish_run(&record, &store, code, editor.error);
         goto done;
     }
     record.stage = RUN_DIFF;
@@ -593,7 +451,7 @@ done:
     }
     run_store_close(&store);
     run_record_free(&record);
-    destroy_agent(&codex);
+    agent_state_destroy(&editor);
     free(head.data);
     free(diff.data);
     return code;
@@ -642,13 +500,21 @@ static void print_record(const RunRecord *record, bool detailed)
     print_field("run_id", record->id);
     print_field("status", run_status_name(record->status));
     print_field("stage", run_stage_name(record->stage));
+    print_field("editor", agent_kind_name(record->editor));
+    print_field("reviewer", agent_kind_name(record->reviewer));
     puts("paths:");
     for (size_t i = 0; record->paths[i] != NULL; i++) {
         print_field("  path", record->paths[i]);
     }
     print_field("task", record->task);
-    print_field("codex_session_id", record->codex_id);
-    print_field("claude_session_id", record->claude_id);
+    print_field("editor_session_id", record->editor_id);
+    print_field("reviewer_session_id", record->reviewer_id);
+    if (record->editor == AGENT_CODEX) {
+        print_field("codex_session_id", record->editor_id);
+    }
+    if (record->reviewer == AGENT_CLAUDE) {
+        print_field("claude_session_id", record->reviewer_id);
+    }
     printf("exit_code: %d\nretry_count: %u\n", record->exit_code, record->retry_count);
     print_field("error", record->error);
     print_field("retryable", run_can_retry(record) ? "yes" : "no");
@@ -657,7 +523,7 @@ static void print_record(const RunRecord *record, bool detailed)
         print_field("created_at", record->created_at);
         print_field("updated_at", record->updated_at);
         if (record->review != NULL && record->status == RUN_SUCCEEDED) {
-            review_print(record->review);
+            review_print_for(agent_kind_display(record->reviewer), record->review);
         }
     }
 }
@@ -692,7 +558,8 @@ int run_status(const RunOptions *base, const char *id)
     return code;
 }
 
-int run_retry(const RunOptions *base, const char *id)
+int run_retry(const RunOptions *base, const char *id, bool override_reviewer,
+              AgentKind reviewer_kind)
 {
     RunStore store = {0};
     RunRecord record = {0};
@@ -766,6 +633,11 @@ int run_retry(const RunOptions *base, const char *id)
         goto done;
     }
 
+    if (override_reviewer && record.reviewer != reviewer_kind) {
+        record.reviewer = reviewer_kind;
+        free(record.reviewer_id);
+        record.reviewer_id = NULL;
+    }
     record.retry_count++;
     record.status = RUN_RUNNING;
     record.stage = RUN_REVIEW;

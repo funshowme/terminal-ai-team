@@ -44,9 +44,10 @@ static bool interrupted(void)
 static int usage(FILE *stream)
 {
     fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n"
-          "       team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]\n"
+          "       team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--timeout-ms N] --task TASK -- PATH [PATH ...]\n"
           "       team status --cwd REPO [--run ID]\n"
-          "       team retry --cwd REPO [--run ID] [--timeout-ms N]\n",
+          "       team retry --cwd REPO [--run ID] [--reviewer AGENT] [--timeout-ms N]\n"
+          "       AGENT: codex | claude | agy | opencode\n",
           stream);
     return stream == stdout ? 0 : 2;
 }
@@ -70,6 +71,9 @@ static int command_main(int argc, char **argv)
     RunOptions options = {.timeout_ms = 300000, .interrupted = interrupted};
     const char *task = NULL;
     const char *run_id = NULL;
+    AgentKind editor = AGENT_CODEX;
+    AgentKind reviewer = AGENT_CLAUDE;
+    bool override_reviewer = false;
     int index = 2;
     while (index < argc && strcmp(argv[index], "--") != 0) {
         const char *name = argv[index++];
@@ -81,6 +85,15 @@ static int command_main(int argc, char **argv)
             options.cwd = value;
         } else if (relay && strcmp(name, "--task") == 0) {
             task = value;
+        } else if (relay && strcmp(name, "--editor") == 0) {
+            if (!agent_kind_parse(value, &editor)) {
+                return usage(stderr);
+            }
+        } else if ((relay || retry) && strcmp(name, "--reviewer") == 0) {
+            if (!agent_kind_parse(value, &reviewer)) {
+                return usage(stderr);
+            }
+            override_reviewer = true;
         } else if ((status || retry) && strcmp(name, "--run") == 0 && *value != '\0') {
             run_id = value;
         } else if (!status && strcmp(name, "--timeout-ms") == 0) {
@@ -125,10 +138,10 @@ static int command_main(int argc, char **argv)
         return run_status(&options, run_id);
     }
     if (retry) {
-        return run_retry(&options, run_id);
+        return run_retry(&options, run_id, override_reviewer, reviewer);
     }
     options.args = &argv[index + 1];
-    return relay ? run_relay(&options, task, options.args) : run_process(&options);
+    return relay ? run_relay(&options, editor, reviewer, task, options.args) : run_process(&options);
 }
 
 #ifdef _WIN32

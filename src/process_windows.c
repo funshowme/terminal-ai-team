@@ -184,10 +184,64 @@ static HANDLE open_input(SECURITY_ATTRIBUTES *inherit, const char *input, size_t
     return INVALID_HANDLE_VALUE;
 }
 
+static wchar_t *resolve_opencode_application(const char *program)
+{
+    if (program == NULL) {
+        return NULL;
+    }
+    wchar_t *wide = win_to_wide(program);
+    if (wide == NULL) {
+        return NULL;
+    }
+    wchar_t cmd_path[MAX_PATH];
+    bool have_cmd = false;
+    if (_wcsicmp(wide, L"opencode") == 0) {
+        wchar_t exe_probe[MAX_PATH];
+        if (SearchPathW(NULL, L"opencode", L".exe", MAX_PATH, exe_probe, NULL) == 0
+            && SearchPathW(NULL, L"opencode", L".cmd", MAX_PATH, cmd_path, NULL) != 0) {
+            have_cmd = true;
+        }
+    } else {
+        size_t len = wcslen(wide);
+        if (len > 4 && _wcsicmp(wide + len - 4, L".cmd") == 0 && len < MAX_PATH) {
+            memcpy(cmd_path, wide, (len + 1) * sizeof(wchar_t));
+            have_cmd = true;
+        }
+    }
+    free(wide);
+    if (!have_cmd) {
+        return NULL;
+    }
+    wchar_t *slash = wcsrchr(cmd_path, L'\\');
+    wchar_t *fslash = wcsrchr(cmd_path, L'/');
+    if (fslash != NULL && (slash == NULL || fslash > slash)) {
+        slash = fslash;
+    }
+    if (slash == NULL) {
+        return NULL;
+    }
+    static const wchar_t suffix[] = L"\\node_modules\\@opencode\\cli\\bin\\opencode.exe";
+    size_t dir_len = (size_t)(slash - cmd_path);
+    size_t suffix_len = sizeof(suffix) / sizeof(suffix[0]);
+    wchar_t *candidate = malloc((dir_len + suffix_len) * sizeof(wchar_t));
+    if (candidate == NULL) {
+        return NULL;
+    }
+    memcpy(candidate, cmd_path, dir_len * sizeof(wchar_t));
+    memcpy(candidate + dir_len, suffix, suffix_len * sizeof(wchar_t));
+    DWORD attrs = GetFileAttributesW(candidate);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        return candidate;
+    }
+    free(candidate);
+    return NULL;
+}
+
 int process_start(Process *process, const char *cwd, char *const args[],
                   const char *input, size_t input_size)
 {
     *process = (Process){0};
+    wchar_t *application = resolve_opencode_application(args[0]);
     wchar_t *command = make_command_line(args);
     wchar_t *directory = cwd == NULL ? NULL : win_to_wide(cwd);
     SECURITY_ATTRIBUTES inherit = {sizeof(inherit), NULL, TRUE};
@@ -234,7 +288,7 @@ int process_start(Process *process, const char *cwd, char *const args[],
     if (process->job == NULL
         || !SetInformationJobObject(process->job, JobObjectExtendedLimitInformation,
                                     &limits, sizeof(limits))
-        || !CreateProcessW(NULL, command, NULL, NULL, TRUE,
+        || !CreateProcessW(application, command, NULL, NULL, TRUE,
                            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP,
                            NULL, directory, &startup.StartupInfo, &child)) {
         goto done;
@@ -262,6 +316,7 @@ done:
     free(attributes);
     free(directory);
     free(command);
+    free(application);
     if (result != 0) {
         close_handle(process->job);
         close_handle(process->output[0]);

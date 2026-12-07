@@ -23,3 +23,19 @@
 - 新增 `team status --cwd REPO [--run ID]`（摘要、近期清單、完整紀錄與審查輸出）與 `team retry --cwd REPO [--run ID] [--timeout-ms N]`（僅允許 `review_failed` 或 `canceled` 且 `stage=review`，驗證 `HEAD` 未變動並重新擷取 diff，絕不重跑 Codex，沿用相同無工具隔離審查）。
 - 新增 `tests/status_retry.cmake` 與擴充 `tests/mock_relay.c`，覆蓋空紀錄、成功後查詢、審查失敗多次重試（將 `TEAM_CODEX` 指向無效路徑驗證零呼叫）、拒絕 `succeeded`/`edit_failed`/無效 ID/`HEAD` 變動、中文含空格儲存庫、`git worktree` 與 POSIX 審查階段 `SIGINT` 取消後重試。同步更新 `README.md`。
 - 本機驗證：Windows MinGW CMake／CTest 23/23 全過（0 警告），WSL Ubuntu CMake／CTest 25/25 全過（0 警告）；OpenCC 檢查 0 簡體字。macOS 與 MSVC 留待 GitHub Actions 三平台 CI 驗證。
+
+### 里程碑 2-2：接入 `agy` 與 `opencode`，支援自由指定修改與審查 AI
+
+- 從 `main@32abb10` 建立獨立工作區 `wt-terminal-multi-cli` 與分支 `wip/backend-multi-cli`，維持純 C17 零外部相依。
+- 新增可插拔轉接器模組 `src/agent.{h,c}`，統一管理四家 AI（`codex`、`claude`、`agy`、`opencode`）的參數建構、JSON 串流解析、會話 ID 擷取、錯誤分類與環境變數覆寫（`TEAM_CODEX`/`TEAM_CLAUDE`/`TEAM_AGY`/`TEAM_OPENCODE` 及其 `*_MODEL`）。
+  - `codex`：editor 沿用 `--sandbox workspace-write -`；reviewer 用 `--sandbox read-only --skip-git-repo-check -`，從 `item.completed`（`agent_message`）擷取審查文字。
+  - `claude`：reviewer 沿用空暫存目錄與無工具／無 MCP 安全旗標；editor 用 `-p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools Edit,Write,Read`。
+  - `agy`：實測確認 `-p` 若置於 `--output-format` 前會誤吞旗標，改採 `--output-format stream-json --disable-slash-commands --mode <accept-edits|plan> [--model M] -p -`，相容解析 `session_id`／`conversation_id`、`result`／`text` 與 `error` 事件。
+  - `opencode`：實測確認 `opencode run --format json --archived`（editor 加 `--auto`，reviewer 加 `--agent plan`）可由 stdin 讀入並輸出 `step_start`／`text`／`step_finish` 與 `sessionID`。Windows 端於 `src/process_windows.c` 補上 npm 版 `opencode.cmd` 自動解析至原生 `node_modules/@opencode/cli/bin/opencode.exe`（零 `cmd.exe` 拼接）。
+- 升級 `src/run_store.{h,c}`、`src/relay.{h,c}`、`src/main.c` 與 `src/review_output.{h,c}`：
+  - `team relay` 新增 `--editor AGENT`／`--reviewer AGENT`（預設 `codex`／`claude`，非法名稱回傳 2）。
+  - `team retry` 新增 `--reviewer AGENT`，可於不重跑 editor 的情況下更換審查 AI 接手。
+  - 紀錄寫入 `editor`、`reviewer`、`editor_session_id`、`reviewer_session_id`，同時向下相容讀取僅含 `codex_session_id`／`claude_session_id` 的舊版 JSON 紀錄。
+- 擴充 `tests/mock_relay.c` 並新增 `tests/multi_cli.cmake`（6 組跨組合、更換 reviewer 重試、非法名稱、舊版紀錄相容、中文含空格覆寫測試），同步更新 `README.md`（OpenCC 0 簡體字）。
+- 本機驗證：Windows MinGW CTest **29/29 全過（0 警告）**，WSL Ubuntu CTest **31/31 全過（0 警告）**。
+- 真實 CLI 隔離實測：在隔離暫存專案以 mock editor + 真實本機 `opencode`（未設 `TEAM_OPENCODE`，驗證自動解析原生 `opencode.exe`）完成 `--reviewer opencode` 審查，退出碼 0，正確擷取會話 ID（脫敏：`ses_daea...`）與完整審查結論並落盤至 `team status`。本機 `agy` 尚未登入（回報 `Authentication required`），未執行真實 `agy` 呼叫。
