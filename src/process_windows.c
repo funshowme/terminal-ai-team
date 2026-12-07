@@ -26,6 +26,52 @@ static wchar_t *to_wide(const char *text)
     return value;
 }
 
+static char *to_utf8(const wchar_t *text)
+{
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1,
+                                     NULL, 0, NULL, NULL);
+    if (length == 0) {
+        return NULL;
+    }
+    char *value = malloc((size_t)length);
+    if (value != NULL && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, -1,
+                                            value, length, NULL, NULL) == 0) {
+        free(value);
+        return NULL;
+    }
+    return value;
+}
+
+bool process_getenv_utf8(const char *name, char **value)
+{
+    *value = NULL;
+    wchar_t *wide_name = to_wide(name);
+    if (wide_name == NULL) {
+        return false;
+    }
+    DWORD capacity = GetEnvironmentVariableW(wide_name, NULL, 0);
+    if (capacity == 0) {
+        DWORD error = GetLastError();
+        free(wide_name);
+        return error == ERROR_ENVVAR_NOT_FOUND;
+    }
+    wchar_t *buffer = malloc((size_t)capacity * sizeof(*buffer));
+    if (buffer == NULL) {
+        free(wide_name);
+        return false;
+    }
+    SetLastError(ERROR_SUCCESS);
+    DWORD length = GetEnvironmentVariableW(wide_name, buffer, capacity);
+    DWORD error = length == 0 ? GetLastError() : ERROR_SUCCESS;
+    if (error == ERROR_SUCCESS && length < capacity) {
+        buffer[length] = L'\0';
+        *value = to_utf8(buffer);
+    }
+    free(buffer);
+    free(wide_name);
+    return error == ERROR_ENVVAR_NOT_FOUND || *value != NULL;
+}
+
 /* Match Windows C runtime argument parsing, including trailing backslashes. */
 static wchar_t *quote_argument(wchar_t *out, const wchar_t *arg)
 {
@@ -289,15 +335,10 @@ char *process_temp_dir(void)
             }
             break;
         }
-        int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
-                                         NULL, 0, NULL, NULL);
-        char *utf8 = length > 0 ? malloc((size_t)length) : NULL;
-        if (utf8 != NULL
-            && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
-                                   utf8, length, NULL, NULL) != 0) {
+        char *utf8 = to_utf8(path);
+        if (utf8 != NULL) {
             return utf8;
         }
-        free(utf8);
         RemoveDirectoryW(path);
         break;
     }

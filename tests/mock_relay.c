@@ -4,6 +4,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <wchar.h>
 #else
 #include <signal.h>
 #include <time.h>
@@ -30,6 +31,18 @@ static int write_file(const char *path, const char *text)
     return fclose(file) != 0 || written == EOF;
 }
 
+static int has_unicode_model(char **args)
+{
+#ifdef _WIN32
+    (void)args;
+    /* The runner quotes each argument. Read the original command line in UTF-16. */
+    return wcsstr(GetCommandLineW(), L"\"--model\" \"\u6a21\u578b \u8986\u5beb\"") != NULL;
+#else
+    const char *model = flag_value(args, "--model");
+    return model != NULL && strcmp(model, u8"\u6a21\u578b \u8986\u5beb") == 0;
+#endif
+}
+
 static int editor(const char *test, const char *input, char **args)
 {
     const char *sandbox = flag_value(args, "--sandbox");
@@ -37,6 +50,9 @@ static int editor(const char *test, const char *input, char **args)
         || flag_value(args, "--json") == NULL || !strstr(input, "change the fixture & keep quotes")
         || !strstr(input, "selected data.txt") || strstr(input, "OUT_OF_SCOPE")) {
         return 10;
+    }
+    if (strcmp(test, "codex_unicode_override") == 0 && !has_unicode_model(args)) {
+        return 14;
     }
     if (strcmp(test, "auth") == 0) {
         fputs("Not logged in; run the login command\n", stderr);
@@ -88,6 +104,9 @@ static int reviewer(const char *test, const char *input, char **args)
         || strstr(input, "OUT_OF_SCOPE") || strstr(input, "private.txt")
         || strstr(input, "codex-fixture")) {
         return 21;
+    }
+    if (strcmp(test, "claude_unicode_override") == 0 && !has_unicode_model(args)) {
+        return 22;
     }
     if (strcmp(test, "unsafe") == 0) {
         puts("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"claude-fixture\","

@@ -36,6 +36,8 @@ int process_cancel(Process *process);
 void process_close(Process *process);
 uint64_t process_now_ms(void);
 void process_pause(void);
+/* Success gives the caller an owned UTF-8 value, or NULL if unset. */
+bool process_getenv_utf8(const char *name, char **value);
 /* The caller owns the returned path and removes the empty directory. */
 char *process_temp_dir(void);
 void process_remove_temp_dir(const char *path);

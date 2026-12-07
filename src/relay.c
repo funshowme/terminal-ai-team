@@ -383,6 +383,7 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
     Buffer head = {0}, diff = {0}, edit = {0}, review = {0};
     Agent codex = {0}, claude = {.claude = true};
     char *review_dir = NULL;
+    char *codex_bin = NULL, *codex_model = NULL, *claude_bin = NULL, *claude_model = NULL;
     int code = RELAY_FAILED;
     if (*task == '\0' || strlen(task) > MAX_TASK || paths[0] == NULL) {
         fputs("team: supply a task (up to 16 KiB) and at least one tracked path\n", stderr);
@@ -405,8 +406,11 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
         }
     }
 
-    char *codex_bin = getenv("TEAM_CODEX");
-    char *codex_model = getenv("TEAM_CODEX_MODEL");
+    if (!process_getenv_utf8("TEAM_CODEX", &codex_bin)
+        || !process_getenv_utf8("TEAM_CODEX_MODEL", &codex_model)) {
+        fputs("team: could not read Codex overrides\n", stderr);
+        goto done;
+    }
     char *codex_args[] = {codex_bin == NULL ? "codex" : codex_bin, "--ask-for-approval", "never",
                           "exec", "--json", "--sandbox", "workspace-write", "-", NULL, NULL, NULL};
     if (codex_model != NULL && *codex_model != '\0') {
@@ -443,8 +447,11 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
         goto done;
     }
 
-    char *claude_bin = getenv("TEAM_CLAUDE");
-    char *claude_model = getenv("TEAM_CLAUDE_MODEL");
+    if (!process_getenv_utf8("TEAM_CLAUDE", &claude_bin)
+        || !process_getenv_utf8("TEAM_CLAUDE_MODEL", &claude_model)) {
+        fputs("team: could not read Claude Code overrides\n", stderr);
+        goto done;
+    }
     char *claude_args[] = {claude_bin == NULL ? "claude" : claude_bin,
         "-p", "--output-format", "stream-json", "--verbose", "--restricted",
         "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
@@ -474,5 +481,9 @@ done:
     free(diff.data);
     free(edit.data);
     free(review.data);
+    free(codex_bin);
+    free(codex_model);
+    free(claude_bin);
+    free(claude_model);
     return code;
 }

@@ -167,6 +167,13 @@ void process_pause(void)
     nanosleep(&delay, NULL);
 }
 
+bool process_getenv_utf8(const char *name, char **value)
+{
+    const char *environment = getenv(name);
+    *value = environment == NULL ? NULL : strdup(environment);
+    return environment == NULL || *value != NULL;
+}
+
 char *process_temp_dir(void)
 {
     const char *root = getenv("TMPDIR");
