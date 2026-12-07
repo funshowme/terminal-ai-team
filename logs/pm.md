@@ -20,3 +20,4 @@
 - 獨立 QA（wip/qa dee428e）回報 Windows 與 WSL 各 10/10 且完成 Windows 真實接力。Windows 覆寫 Codex／Claude 執行檔若含中文，對應階段回傳 125；已核對兩處仍讀窄字元環境變數，已派後端修正兩路並補回歸。修正交件後再驗兩條中文路徑與 macOS 獨立 10 案，main 保留基準。
 - 後端 wip/backend 31a1136 修正 Windows 執行檔及模型覆寫的字元編碼，我已核對三平台 CI 通過。已派 QA 針對兩個中文執行檔覆寫案例與 macOS 獨立 10 案複驗。
 - 獨立 QA 已確認 Windows 中文覆寫兩案修復，且 Windows、Linux、macOS 各 10 項接力通過。已核對受驗版本 31a1136、QA CI 47819668996，並建立草稿 PR #1 供 Sean 審閱。PR 以 wip/backend 對 main，獨立驗收證據附於描述，待 Sean 決定合併。
+- 依 Sean 要求準備 PR #1 的 Windows 本機試玩。桌面專案的 build-preview 以固定版本 31a1136 建置，附 play-relay.cmd，每次建立隔離示範 repo。Windows CTest 16/16，另用真實 Codex 和 Claude Code 跑過啟動器，僅 hello.txt 更新為 Hello, AI team.，並取得無需修正的 Claude 審查。主工作樹仍乾淨。
