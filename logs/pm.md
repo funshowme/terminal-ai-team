@@ -27,3 +27,8 @@
 - Sean 確認按部就班推進第 1 步（任務紀錄與只重跑審查）。
 - 已派工給後端工程師於獨立分支 wip/backend-status-retry（基於 origin/main @ 59dc3b1）以純 C17 實作 <git-dir>/team/runs/<run_id>.json 持久化紀錄、	eam status 與 	eam retry，並補齊三平台 CTest 與中文路徑測試。
 - 依派工規範，待後端交件且三平台 CI 全綠後，再派測試和部屬工程師進行獨立驗收與真實 CLI 實測。
+
+## 2026-12-07 23:45 後端交付 5b8b04b，轉交 QA 獨立驗收
+- 後端工程師交付 wip/backend-status-retry @ 5b8b04b（Windows CTest 23/23、WSL 25/25、GitHub Actions Ubuntu 與 Windows 皆綠燈，macOS 排隊中）。
+- 已確認桌面 main (59dc3b1) 未變動，並派測試和部屬工程師獨立驗證離線測試、中文路徑、真實 Codex 修改後只重跑真實 Claude 審查的完整流程，以及追蹤 macOS CI。
+- 註：管理員此終端機查詢 GitHub API／push 仍遇 TLS 憑證檢查（SEC_E_UNTRUSTED_ROOT），未繞過，本紀錄暫存本機 wip/pm。
