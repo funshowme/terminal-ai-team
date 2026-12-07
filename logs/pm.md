@@ -76,3 +76,8 @@
 - Sean 授權直接往下做並合併推送，去休息。
 - PR #4 已合併至 origin/main (6f8667b5cd3976b3d0ea941ff7d59e21fc4a1ab2)，桌面專案已自動快轉同步並通過 Windows CTest 35/35。
 - 已派工給後端工程師於獨立分支 wip/backend-tui 實作純 C17 終端機左右分欄工作台 team ui（零外部套件、支援鍵盤切換／捲動／新建任務／補充指示／重試審查與 --render-once 跨平台測試）。
+
+## 2026-12-08 02:26 里程碑 3-2（team ui）待查 Windows MSVC 編譯錯誤
+- 後端工程師交付 wip/backend-tui @ f079074：本機 Windows MinGW CTest 40/40、WSL 42/42 全過；透過公開 GitHub API 確認 run 47889441786 中 ubuntu-latest 與 macos-latest 皆已綠燈。
+- 唯一阻擋：windows-latest (MSVC) 於 cmake --build build --config Release 失敗（job 146875343469）。因本機僅裝 MinGW、瀏覽器未登入 GitHub 且 gh 遇憑證驗證失敗（未繞過），無法讀取 Actions 詳細編譯錯誤行。
+- 待 Sean 醒來貼回 job 146875343469 的錯誤訊息後，立刻交由後端修正、QA 驗收並合併。
