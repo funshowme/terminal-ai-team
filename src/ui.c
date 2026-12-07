@@ -3,6 +3,7 @@
 #include "ui_view.h"
 #include "relay.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -6,12 +6,21 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+#ifndef DISABLE_NEWLINE_AUTO_RETURN
+#define DISABLE_NEWLINE_AUTO_RETURN 0x0008
+#endif
+#ifndef ENABLE_VIRTUAL_TERMINAL_INPUT
+#define ENABLE_VIRTUAL_TERMINAL_INPUT 0x0200
+#endif
 static DWORD input_mode, output_mode;
 static UINT output_cp;
 static CONSOLE_CURSOR_INFO cursor;
 static bool have_cursor;
-#define INPUT GetStdHandle(STD_INPUT_HANDLE)
-#define OUTPUT GetStdHandle(STD_OUTPUT_HANDLE)
+static HANDLE input_handle(void) { return GetStdHandle(STD_INPUT_HANDLE); }
+static HANDLE output_handle(void) { return GetStdHandle(STD_OUTPUT_HANDLE); }
 #else
 #include <errno.h>
 #include <poll.h>
@@ -27,7 +36,7 @@ bool ui_is_terminal(void)
 {
 #ifdef _WIN32
     DWORD mode;
-    return GetConsoleMode(INPUT, &mode) && GetConsoleMode(OUTPUT, &mode);
+    return GetConsoleMode(input_handle(), &mode) && GetConsoleMode(output_handle(), &mode);
 #else
     return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
 #endif
@@ -39,7 +48,7 @@ void ui_dimensions(int *width, int *height)
     *height = 28;
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO info;
-    if (GetConsoleScreenBufferInfo(OUTPUT, &info)) {
+    if (GetConsoleScreenBufferInfo(output_handle(), &info)) {
         *width = info.srWindow.Right - info.srWindow.Left + 1;
         *height = info.srWindow.Bottom - info.srWindow.Top + 1;
     }
@@ -55,19 +64,21 @@ void ui_dimensions(int *width, int *height)
 bool ui_enter(void)
 {
 #ifdef _WIN32
-    if (!GetConsoleMode(INPUT, &input_mode) || !GetConsoleMode(OUTPUT, &output_mode)) {
+    HANDLE in = input_handle();
+    HANDLE out = output_handle();
+    if (!GetConsoleMode(in, &input_mode) || !GetConsoleMode(out, &output_mode)) {
         return false;
     }
     output_cp = GetConsoleOutputCP();
-    have_cursor = GetConsoleCursorInfo(OUTPUT, &cursor) != 0;
-    if (!SetConsoleMode(OUTPUT, output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN)) {
+    have_cursor = GetConsoleCursorInfo(out, &cursor) != 0;
+    if (!SetConsoleMode(out, output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN)) {
         return false;
     }
     if (!SetConsoleOutputCP(CP_UTF8) ||
-        !SetConsoleMode(INPUT, (input_mode | ENABLE_PROCESSED_INPUT | ENABLE_WINDOW_INPUT)
-                               & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT))) {
+        !SetConsoleMode(in, (input_mode | ENABLE_PROCESSED_INPUT | ENABLE_WINDOW_INPUT)
+                            & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT))) {
         SetConsoleOutputCP(output_cp);
-        SetConsoleMode(OUTPUT, output_mode);
+        SetConsoleMode(out, output_mode);
         return false;
     }
 #else
@@ -99,11 +110,12 @@ void ui_leave(void)
     fputs("\033[0m\033[?25h\033[?1049l", stdout);
     fflush(stdout);
 #ifdef _WIN32
-    SetConsoleMode(INPUT, input_mode);
+    HANDLE out = output_handle();
+    SetConsoleMode(input_handle(), input_mode);
     if (have_cursor) {
-        SetConsoleCursorInfo(OUTPUT, &cursor);
+        SetConsoleCursorInfo(out, &cursor);
     }
-    SetConsoleMode(OUTPUT, output_mode);
+    SetConsoleMode(out, output_mode);
     SetConsoleOutputCP(output_cp);
 #else
     while (tcsetattr(STDIN_FILENO, TCSANOW, &original) < 0 && errno == EINTR) {}
@@ -127,13 +139,14 @@ static int read_byte(int timeout)
 int ui_key(void)
 {
 #ifdef _WIN32
-    DWORD ready = WaitForSingleObject(INPUT, 150);
+    HANDLE in = input_handle();
+    DWORD ready = WaitForSingleObject(in, 150);
     if (ready == WAIT_TIMEOUT) {
         return UI_IDLE;
     }
     INPUT_RECORD event;
     DWORD count;
-    if (ready != WAIT_OBJECT_0 || !ReadConsoleInputW(INPUT, &event, 1, &count) || !count) {
+    if (ready != WAIT_OBJECT_0 || !ReadConsoleInputW(in, &event, 1, &count) || !count) {
         return UI_EXIT;
     }
     if (event.EventType == WINDOW_BUFFER_SIZE_EVENT) {
@@ -188,14 +201,15 @@ bool ui_line(const char *prompt, char *text, size_t capacity)
     fputs(prompt, stdout);
     fflush(stdout);
 #ifdef _WIN32
+    HANDLE in = input_handle();
     wchar_t *wide = calloc(capacity + 1, sizeof(*wide));
     if (!wide) return false;
     DWORD n = 0;
-    bool ok = ReadConsoleW(INPUT, wide, (DWORD)capacity, &n, NULL) && n > 0;
+    bool ok = ReadConsoleW(in, wide, (DWORD)capacity, &n, NULL) && n > 0;
     if (ok && wide[n - 1] != L'\n') {
         wchar_t rest[256];
         DWORD used;
-        while (ReadConsoleW(INPUT, rest, 256, &used, NULL) && used && rest[used - 1] != L'\n') {}
+        while (ReadConsoleW(in, rest, 256, &used, NULL) && used && rest[used - 1] != L'\n') {}
         ok = false;
     }
     while (n && (wide[n - 1] == L'\n' || wide[n - 1] == L'\r')) n--;
