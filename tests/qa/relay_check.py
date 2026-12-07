@@ -41,8 +41,9 @@ def git(repo, *args):
 def git_diff(repo):
     # The relay fixture has one unstaged tracked edit. Compare bytes, including
     # line endings, rather than parsing or reformatting the patch.
-    return git(repo, "diff", "--binary", "--full-index", "--no-ext-diff",
-               "--no-color", "--")
+    return git(repo, "--literal-pathspecs", "diff", "--no-ext-diff",
+               "--no-textconv", "--no-color", "--no-renames", "--submodule=short",
+               "HEAD", "--", FIXTURE_FILE.as_posix())
 
 
 def snapshot(repo):
@@ -92,7 +93,11 @@ def invoke(adapter, manifest, case_dir, cancel_stage):
                     time.sleep(0.02)
                 (case_dir / "cancel.request").touch()
             process.wait(timeout=25)
-            require(process.returncode == 0, f"Adapter failed with exit {process.returncode}")
+            if process.returncode != 0:
+                stderr.flush()
+                diagnostic = (case_dir / "terminal.stderr").read_bytes().decode("utf-8", errors="replace")
+                last_line = next((line for line in reversed(diagnostic.splitlines()) if line.strip()), "")
+                raise AssertionError(f"Adapter exit {process.returncode}: {last_line}")
         finally:
             if process.poll() is None:
                 process.kill()
@@ -162,6 +167,16 @@ def check_case(adapter, root, name, stage, outcome):
                 f"{stage} kept running after {outcome}")
 
 
+def isolate_git_environment():
+    # A Git hook may inherit GIT_DIR or GIT_INDEX_FILE pointing outside the fixture.
+    for name in list(os.environ):
+        if name.upper().startswith("GIT_"):
+            del os.environ[name]
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
+    os.environ["GIT_ATTR_NOSYSTEM"] = "1"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", choices=CASES)
@@ -175,14 +190,7 @@ def main():
     if not Path(adapter[0]).is_absolute():
         parser.error("use an absolute executable path for --adapter")
     cases = options.case or list(CASES)
-    # In a Git hook, inherited GIT_DIR or GIT_INDEX_FILE could redirect Git
-    # away from the disposable repository. Ignore Git overrides in this run.
-    for name in list(os.environ):
-        if name.upper().startswith("GIT_"):
-            del os.environ[name]
-    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
-    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
-    os.environ["GIT_ATTR_NOSYSTEM"] = "1"
+    isolate_git_environment()
     print("HARNESS SELF-TEST (no Terminal integration)" if options.self_test
           else "TERMINAL RELAY ACCEPTANCE (adapter required)", flush=True)
     failures = 0

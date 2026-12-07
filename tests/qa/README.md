@@ -13,7 +13,7 @@ python -B tests/qa/relay_check.py --self-test --case success
 
 另外驗證 Codex 一般失敗時不派 Claude，以及兩家各自的未登入、額度耗盡、逾時和取消。逾時和取消案先確認程序已啟動，再確認它沒活到寫入延遲標記。Windows／Linux／macOS 都可用同一條命令。自驗通過代表測試工具與測資可跑。
 
-## 後端交件後
+## 串接與發版門檻
 
 1. 對齊接力命令、兩家 CLI 注入方法、事件格式、diff 範圍、session ID、退出碼／錯誤格式，以及 timeout／取消作用範圍。以下介面供 QA 串接，產品 CLI 可有自己的介面。
 2. 加入薄轉接器，實際呼叫 Terminal，讓產品以測試設定啟動模擬 CLI。由模擬 CLI 記錄實際收到的 diff 和啟動資料。轉接器保留 Terminal 原始 stdout／stderr，並依產品事件轉出結果。遇到未知或缺少的事件應直接失敗。離線測試不得啟動真正的 CLI；若無注入介面，記錄為整合缺口。
@@ -47,3 +47,27 @@ python -B tests/qa/relay_check.py --adapter <Python或轉接器的絕對路徑> 
 成功畫面應顯示模擬 Codex 的 `qa-codex-session-0021`、模擬 Claude 的 `qa-claude-session-0042` 和審查文字 `QA_REVIEW_0042：唯讀審查已完成`。可從 `mock_relay.py` 重用模擬程序的資料，在實際 CLI 格式確定後調整接線。唯讀驗收須加查 Claude 的實際權限選項，並以一次刻意寫檔的模擬確認拒絕，單靠 Git 快照只能驗證觀察到的檔案與 Git 狀態沒變。
 
 合併門檻是三平台原有測試與整合案例全過，並有一次真實接力紀錄。保留案例結果及脫敏畫面，隱去真實 session ID、帳號與 token。
+
+## 對後端 37bfc66 執行獨立驗收
+
+從 Git 工作樹建置該版本的 `team`。另外在 QA 工作樹編譯 `provider_entry.c` 為原生 mock 啟動器。Windows MinGW 用 `gcc -std=c17 -municode tests/qa/provider_entry.c -o mock.exe`；Linux／macOS 用 `cc -std=c17 -D_POSIX_C_SOURCE=200809L tests/qa/provider_entry.c -o mock`。測試可執行檔建議放在工作樹外的暫存目錄。
+
+~~~text
+python -B tests/qa/relay_check.py --adapter <Python絕對路徑> -B <terminal_adapter.py絕對路徑> <team絕對路徑> <mock絕對路徑>
+~~~
+
+轉接器實際呼叫 `team relay`，比對 Git patch 位元組與退出碼。Claude 的 mock 檢查空工作目錄、空工具與 MCP 設定、停用 hooks 和過濾後的輸入，結束後確認該目錄已清除。取消案在 mock 的後代程序確定啟動後，向 Terminal 發出 Windows 主控台 CTRL_BREAK_EVENT 或 POSIX SIGINT，等到原本應寫下存活標記的時間再核對。
+
+### Windows 中文 CLI 程式路徑重現
+
+1. 複製同一原生 mock 到 `ASCII space/mock CLI.exe` 與 `中文 路徑/模擬 CLI.exe`。
+2. 使用 `--case success` 執行上述命令。該轉接器可接受兩個不同的 mock 路徑，依序給 Codex 和 Claude。
+3. 兩個都使用英文空格路徑時通過。只要其中一個使用中文路徑，該階段就以 125 退出並顯示無法啟動。預期兩種絕對路徑都能啟動。中文 repo 與中文檔名使用英文 mock 路徑時均通過。
+
+### 真實 CLI 冒煙測試
+
+以下命令只在已有登入及執行授權時使用。腳本在隔離 repo 跑一次接力，輸出會話 ID 皆脫敏，且只紀錄審查文字是否存在與 patch 的 SHA-256。
+
+~~~text
+python -B tests/qa/real_relay_smoke.py --team <team> --codex <codex> --claude <claude> --codex-model gpt-5.6-sol
+~~~
