@@ -46,3 +46,7 @@
 - 已實測確認本機 agy (-p --output-format stream-json --disable-slash-commands --mode accept-edits/plan) 與 opencode (run --format json --archived --auto/--agent plan) 的實際 CLI 旗標。
 - 已派工給後端工程師於獨立分支 wip/backend-multi-cli（基於 main @ 32abb10）實作 codex / claude / agy / opencode 四家可插拔轉接器：新增 --editor / --reviewer（預設仍為 codex / claude）、支援 team retry --reviewer 換審查 AI，並補齊跨組合與中文路徑測試。
 - 依派工規範，待後端交件後再派測試和部屬工程師進行獨立驗收。
+
+## 2026-12-08 00:46 後端交付 f30795a（四家 AI 接力），轉交 QA 獨立驗收
+- 後端工程師交付 wip/backend-multi-cli @ f30795a：支援 codex/claude/agy/opencode 四家可插拔 --editor/--reviewer 與 team retry --reviewer 換審查 AI，Windows CTest 29/29、WSL 31/31、三平台 GitHub Actions CI (47869302985) 全綠，並實測通過本機真實 opencode 隔離審查（本機 agy 尚未登入）。
+- 已核對桌面 main (32abb10) 未變動，並派測試和部屬工程師進行獨立離線驗收、跨組合與中文路徑檢查、真實 opencode 換手重試實測與三平台 CI 複查。
