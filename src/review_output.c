@@ -138,22 +138,30 @@ static void write_formatted(FILE *output, const char *text)
     }
 }
 
-void review_write(FILE *output, const char *text, bool formatted)
+void review_write_for(FILE *output, const char *reviewer, const char *text, bool formatted)
 {
+    const char *label = (reviewer != NULL && *reviewer != '\0') ? reviewer : "Claude Code";
     if (formatted) {
         fputs(emphasis_style, output);
-        fputs("Claude Code review:", output);
+        fputs(label, output);
+        fputs(" review:", output);
         fputs(reset, output);
         fputc('\n', output);
         write_formatted(output, text);
     } else {
-        fputs("Claude Code review:\n", output);
+        fputs(label, output);
+        fputs(" review:\n", output);
         write_text(output, text, text + strlen(text));
     }
     fputc('\n', output);
 }
 
-void review_print(const char *text)
+void review_write(FILE *output, const char *text, bool formatted)
+{
+    review_write_for(output, "Claude Code", text, formatted);
+}
+
+void review_print_for(const char *reviewer, const char *text)
 {
     const char *term = getenv("TERM");
     bool plain = getenv("NO_COLOR") != NULL || (term != NULL && strcmp(term, "dumb") == 0);
@@ -170,13 +178,18 @@ void review_print(const char *text)
             formatted = false;
         }
     }
-    review_write(stdout, text, formatted);
+    review_write_for(stdout, reviewer, text, formatted);
     if (formatted) {
         fflush(stdout);
         SetConsoleOutputCP(code_page);
         SetConsoleMode(console, mode);
     }
 #else
-    review_write(stdout, text, !plain && isatty(STDOUT_FILENO));
+    review_write_for(stdout, reviewer, text, !plain && isatty(STDOUT_FILENO));
 #endif
+}
+
+void review_print(const char *text)
+{
+    review_print_for("Claude Code", text);
 }

@@ -5,7 +5,7 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(team src/main.c src/runner.c src/relay.c src/json.c src/review_output.c
+add_executable(team src/main.c src/runner.c src/relay.c src/agent.c src/json.c src/review_output.c
     src/buffer.c src/run_store.c)
 
 if(WIN32)
@@ -79,5 +79,14 @@ if(BUILD_TESTING)
             "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/status_retry.cmake")
         set_tests_properties(status_${case} PROPERTIES TIMEOUT 25)
+    endforeach()
+    set(multi_cases agy_opencode opencode_claude claude_codex retry_switch_reviewer
+                    invalid_agent_and_legacy agy_opencode_unicode)
+    foreach(case IN LISTS multi_cases)
+        add_test(NAME multi_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_relay>"
+            "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/multi_cli.cmake")
+        set_tests_properties(multi_${case} PROPERTIES TIMEOUT 25)
     endforeach()
 endif()

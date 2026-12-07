@@ -1,6 +1,7 @@
 #ifndef TEAM_RUN_STORE_H
 #define TEAM_RUN_STORE_H
 
+#include "agent.h"
 #include "run_files.h"
 
 enum { RUN_ID_LENGTH = 29, RUN_TIME_LENGTH = 20, RUN_RECENT_COUNT = 5 };
@@ -13,8 +14,10 @@ typedef struct {
     char created_at[RUN_TIME_LENGTH + 1], updated_at[RUN_TIME_LENGTH + 1];
     RunStatus status;
     RunStage stage;
+    AgentKind editor;
+    AgentKind reviewer;
     char *task, *head, **paths;
-    char *codex_id, *claude_id, *error, *review;
+    char *editor_id, *reviewer_id, *error, *review;
     int exit_code;
     unsigned retry_count;
 } RunRecord;
@@ -36,8 +39,8 @@ bool run_can_retry(const RunRecord *record);
 
 bool run_store_open(RunStore *store, const char *git_directory, bool create);
 void run_store_close(RunStore *store);
-bool run_record_create(RunRecord *record, const RunStore *store, const char *task,
-                       const char *head, char **paths);
+bool run_record_create(RunRecord *record, const RunStore *store, AgentKind editor,
+                       AgentKind reviewer, const char *task, const char *head, char **paths);
 void run_record_free(RunRecord *record);
 
 /* Read/list return 0 on success (including an empty list), 1 for an unknown ID, -1 on error. */

@@ -80,8 +80,8 @@ static char *record_path(const RunStore *store, const char *id, const char *suff
     return join_path(store->directory, name);
 }
 
-bool run_record_create(RunRecord *record, const RunStore *store, const char *task,
-                       const char *head, char **paths)
+bool run_record_create(RunRecord *record, const RunStore *store, AgentKind editor,
+                       AgentKind reviewer, const char *task, const char *head, char **paths)
 {
     char prefix[16];
     long nanos = 0;
@@ -111,6 +111,8 @@ bool run_record_create(RunRecord *record, const RunStore *store, const char *tas
     if (!available) {
         return false;
     }
+    record->editor = editor;
+    record->reviewer = reviewer;
     record->task = copy_text(task);
     record->head = copy_text(head);
     size_t count = 0;
@@ -140,8 +142,8 @@ void run_record_free(RunRecord *record)
     free(record->paths);
     free(record->task);
     free(record->head);
-    free(record->codex_id);
-    free(record->claude_id);
+    free(record->editor_id);
+    free(record->reviewer_id);
     free(record->error);
     free(record->review);
     *record = (RunRecord){0};
@@ -192,8 +194,11 @@ static bool write_record(Buffer *body, const RunRecord *record)
 {
     const struct { const char *key; const char *value; } fields[] = {
         {"run_id", record->id}, {"status", run_status_name(record->status)},
-        {"stage", run_stage_name(record->stage)}, {"task", record->task}, {"head", record->head},
-        {"codex_session_id", record->codex_id}, {"claude_session_id", record->claude_id},
+        {"stage", run_stage_name(record->stage)},
+        {"editor", agent_kind_name(record->editor)},
+        {"reviewer", agent_kind_name(record->reviewer)},
+        {"task", record->task}, {"head", record->head},
+        {"editor_session_id", record->editor_id}, {"reviewer_session_id", record->reviewer_id},
         {"error", record->error}, {"review", record->review},
         {"created_at", record->created_at}, {"updated_at", record->updated_at}
     };
@@ -330,6 +335,29 @@ static bool read_time(Json object, const char *key, char output[RUN_TIME_LENGTH 
     return valid;
 }
 
+static bool read_agent_field(Json object, const char *key, AgentKind fallback, AgentKind *out)
+{
+    Json value = json_member(object, key);
+    if (value.begin == NULL) {
+        *out = fallback;
+        return true;
+    }
+    char *text = json_string(value);
+    bool ok = text != NULL && agent_kind_parse(text, out);
+    free(text);
+    return ok;
+}
+
+static bool read_session_field(Json object, const char *primary, const char *legacy, char **out)
+{
+    Json value = json_member(object, primary);
+    if (value.begin == NULL) {
+        value = json_member(object, legacy);
+    }
+    *out = json_string(value);
+    return *out != NULL || json_is(value, "null");
+}
+
 static bool read_record(RunRecord *record, Json object, const char *id)
 {
     int status = enum_index(object, "status", statuses, sizeof(statuses) / sizeof(statuses[0]));
@@ -338,13 +366,17 @@ static bool read_record(RunRecord *record, Json object, const char *id)
     bool same_id = stored_id != NULL && strcmp(id, stored_id) == 0;
     free(stored_id);
     unsigned exit_code;
+    AgentKind editor = AGENT_CODEX;
+    AgentKind reviewer = AGENT_CLAUDE;
     if (!same_id || status < 0 || stage < 0
+        || !read_agent_field(object, "editor", AGENT_CODEX, &editor)
+        || !read_agent_field(object, "reviewer", AGENT_CLAUDE, &reviewer)
         || !read_uint(object, "exit_code", &exit_code) || exit_code > INT_MAX
         || !read_uint(object, "retry_count", &record->retry_count)
         || !read_string(object, "task", &record->task) || record->task == NULL
         || !read_string(object, "head", &record->head) || record->head == NULL
-        || !read_string(object, "codex_session_id", &record->codex_id)
-        || !read_string(object, "claude_session_id", &record->claude_id)
+        || !read_session_field(object, "editor_session_id", "codex_session_id", &record->editor_id)
+        || !read_session_field(object, "reviewer_session_id", "claude_session_id", &record->reviewer_id)
         || !read_string(object, "error", &record->error)
         || !read_string(object, "review", &record->review)
         || !read_time(object, "created_at", record->created_at)
@@ -360,6 +392,8 @@ static bool read_record(RunRecord *record, Json object, const char *id)
     memcpy(record->id, id, sizeof(record->id));
     record->status = (RunStatus)status;
     record->stage = (RunStage)stage;
+    record->editor = editor;
+    record->reviewer = reviewer;
     record->exit_code = (int)exit_code;
     return true;
 }
