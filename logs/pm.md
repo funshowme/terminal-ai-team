@@ -58,3 +58,8 @@
 ## 2026-12-08 00:57 PR #3 已合併至 GitHub main
 - Sean 確認合併，已將草稿 PR #3 轉正式並合併至 GitHub origin/main (2402037c58b1d140137ffcfbc5c61d15e78ca624)。
 - 本機桌面同步結果：git pull 退出碼 1。
+
+## 2026-12-08 01:00 里程碑 3-1 開工：AI 主動點名交接與 team send
+- 已確認桌面主線同步至 main @ 2402037。
+- 依步驟拆分為 3-1（AI 主動交接引擎與補充指示）與 3-2（終端機分欄工作台）。
+- 已派工給後端工程師於獨立分支 wip/backend-handoff-send 實作 --max-rounds N 與 HANDOFF: @<agent> 多輪交接循環、team send 補充指示、多輪時間軸持久化與 team status 時間軸顯示。
