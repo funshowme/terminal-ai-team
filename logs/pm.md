@@ -37,3 +37,7 @@
 - 測試和部屬工程師完成 wip/backend-status-retry @ 5b8b04b 獨立驗收（未發現程式缺陷）：Windows CTest 23/23、Windows/WSL 獨立接力 10/10 + status/retry 5/5 全過，並跑通 Windows 真實 Claude Code team retry（不重跑 Codex、保留修改、retry_count=1）。
 - 外部環境項目：真實 Codex 目前觸及用量上限 (exit 127)；run 47854912976 的 macOS CI 因 GitHub 託管機台配額遭取消；本機 git push 遇 TLS 憑證檢查（wip/qa @ 1348276 與 wip/pm 暫存本機）。
 - 已透過 GitHub MCP 建立草稿 PR #2 (https://github.com/funshowme/terminal-ai-team/pull/2) 並重觸發三平台 CI，待 Sean 決定是否合併或先本機試玩。
+
+## 2026-12-08 00:12 PR #2 已合併至 GitHub main
+- Sean 確認合併，已將草稿 PR #2 轉為正式並合併進 GitHub origin/main (32abb10ef3df2ba514bdd712c33143f001cbc843)。
+- 本機桌面專案 (C:\Users\user\Desktop\terminal project) 執行 git pull 仍遇 Windows schannel 憑證檢查錯誤 (SEC_E_UNTRUSTED_ROOT)，未繞過，故本機桌面 main 暫時仍停在 59dc3b1，待憑證問題排除後再 git pull 即可無衝突同步。
