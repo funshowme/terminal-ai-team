@@ -21,3 +21,16 @@
 - Windows 本機 MinGW 建置通過，離線 10/10，兩個中文路徑回歸各 1/1。GitHub Actions 矩陣三平台各 10/10，並確認 Codex 與 Claude 的取消測試實際執行。Windows 另通過兩個中文路徑回歸。
 - 受驗版本既有 CTest 在 Windows 16/16、Ubuntu 17/17、macOS 17/17，三平台皆包含原本的 5 個 `team run` 測試。[獨立 QA CI](https://github.com/funshowme/terminal-ai-team/actions/runs/47819668996)、[後端官方 CI](https://github.com/funshowme/terminal-ai-team/actions/runs/47819034921)。
 - QA workflow 提交 `170d465`，固定檢出受驗版本，僅在 `wip/qa` 的 QA 檔案變更時啟動。這輪使用離線 mock，真實 CLI 結果沿用前一輪。
+
+## 2026-12-07｜里程碑 2-1 獨立驗收（任務紀錄、`team status` 與 `team retry`）
+
+- 🟠 部分通過（未發現程式缺陷，外部環境缺口見下）。受驗後端 `wip/backend-status-retry @ 5b8b04b` 於獨立 detached worktree 建置與驗證，未改動桌面主工作樹、`main` 或後端分支。
+- **Windows 本機建置與 CTest**：MinGW GCC 15.1.0 + Ninja 建置通過，完整 CTest **23/23 全過**（涵蓋 `review_output`、`process_*`、`relay_*` 與 `status_*`）。
+- **WSL Ubuntu 離線驗證**：本地 WSL 未安裝 CMake，無法執行 `ctest`，但已以 `gcc -std=c17 -Wall -Wextra -Wpedantic` 零警告編譯通過，並通過 `review_output_test`。官方 CI `47854912976` 中 `test (ubuntu-latest)` 與 `test (windows-latest)` 均已通過。
+- **獨立離線核心與回歸驗收（Windows + WSL Ubuntu）**：
+  - 既有接力回歸 `tests/qa/relay_check.py`：Windows **10/10**、WSL Ubuntu **10/10**。
+  - 新增里程碑 2-1 獨立驗收 `tests/qa/status_retry_check.py`：Windows **5/5**、WSL Ubuntu **5/5**。實測涵蓋含中文與空格路徑之 repo 與目標檔；Claude 審查失敗（auth 126／quota 127／error 1）後確認 `git status` 未被任務紀錄污染、`<git-dir>/team/` 檔案落盤、`team status` 正確顯示 `review_failed`／路徑／`codex_session_id`；`team retry` 驗證完全不再次呼叫 Codex、保留 Codex 修改、僅以無工具空目錄隔離重跑 Claude 並收到確切 diff 位元組；重試後 `team status` 與 `--run ID` 顯示 `succeeded`、`retry_count: 1`、兩家會話 ID 與審查內容；並驗證拒絕重試 `succeeded`、`edit_failed`、未知 `--run ID` 與 `HEAD` 變動。
+- **Windows 真實 CLI 隔離實測**：
+  - 真實 Codex 階段受限於帳號／模型狀態：`TEAM_CODEX_MODEL=gpt-5.6-sol` 回傳 `127`（`Codex reached a usage or rate limit`），未指定模型回傳 `1`（預設模型遭 CLI 設定拒絕），故完整「真實 Codex → 真實 Claude」未完成。
+  - 改以模擬 Codex 修改 + 失敗 stub 觸發 `review_failed`（exit 126）→ `team status` 確認紀錄 → 禁止呼叫 Codex 並改由**真實 Claude Code** 執行 `team retry`：成功通過（exit 0，無重跑 Codex、保留修改、Git 中繼資料未變、`status --run` 更新為 `succeeded`、`retry_count: 1`、`claude_session_id` 已脫敏、`review_len=1477`、patch SHA-256 `d80ff770ac741230e1ec153a2230523f931e908ce3ee8303ef1c74f10925aef2`）。
+- **macOS CI 狀態（run `47854912976`）**：本機 `gh` 受 TLS 憑證檢查攔截（未繞過），改以瀏覽器檢視公開頁面確認：`test (ubuntu-latest)` 成功（15s）、`test (windows-latest)` 成功（47s），但 `test (macos-latest)` 因 GitHub 託管機台配額問題遭取消（`The job was not acquired by Runner of type hosted even after multiple attempts` / `Internal server error`，15m 2s），尚未通過，需於 GitHub Actions 重跑確認。
