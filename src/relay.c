@@ -1,6 +1,7 @@
 #include "relay.h"
 #include "json.h"
 #include "process.h"
+#include "review_output.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -303,17 +304,6 @@ static const char *review_instructions =
     "Do not use tools or edit files. State findings with path and line where possible, "
     "or state that no actionable issue was found. Mention review limitations.";
 
-static void print_review(const char *review)
-{
-    puts("Claude Code review:");
-    for (const unsigned char *p = (const unsigned char *)review; *p != '\0'; p++) {
-        if (*p == '\n' || *p == '\t' || (*p >= 32 && *p != 127)) {
-            putchar(*p);
-        }
-    }
-    putchar('\n');
-}
-
 static bool read_head(const RunOptions *base, Buffer *head, int *result)
 {
     char *args[] = {"git", "rev-parse", "--verify", "HEAD", NULL};
@@ -467,7 +457,7 @@ int run_relay(const RunOptions *base, const char *task, char **paths)
     reviewer.cwd = review_dir;
     code = run_agent(&reviewer, claude_args, &review, &claude);
     if (code == 0) {
-        print_review(claude.review);
+        review_print(claude.review);
     }
 
 done:

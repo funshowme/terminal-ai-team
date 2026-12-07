@@ -8,3 +8,4 @@
 - macOS 尚未執行測試。專案尚無遠端儲存庫。下一步接上 Codex 與 Claude Code，保存對話 ID 並驗證一次交接。
 - 依 Sean 指定，將桌面的 terminal project 設為後續開發目錄。已在該路徑重建，Windows 與 Ubuntu（WSL）各通過 5 項測試。
 - Sean 建立 funshowme/terminal-ai-team。已連結桌面專案到 origin，將 C17 骨架、測試與三平台工作流程納入初次提交。
+- 依 Sean 的試玩畫面修正接力審查輸出。互動終端機顯示常用 Markdown 格式，重導向保留原文，模型送出的終端控制碼會過濾。Windows 17/17、WSL Ubuntu 18/18，並用 Windows 偽終端核對實際粗體、項目符號及程式碼顏色。
