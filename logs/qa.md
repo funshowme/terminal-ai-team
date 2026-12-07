@@ -46,3 +46,16 @@
   - 邊界與相容性：非法 `--editor`／`--reviewer` 均回傳 `2`；舊版僅含 `codex_session_id`/`claude_session_id` 紀錄可由 `team status` 正確讀取；Windows 上 `TEAM_AGY` 與 `TEAM_OPENCODE` 指向 `中文 路徑/模擬 AGY.exe` 與 `中文 路徑/模擬 OpenCode.exe` 均正常啟動。
 - **Windows 真實 `opencode` 隔離實測**：模擬 editor 修改 → 失敗 stub 觸發 `review_failed`（exit 127）→ `team status` 確認紀錄 → 不設 `TEAM_OPENCODE` 且禁止重跑 editor，改由本機真實 `opencode`（自動解析 `C:\Users\user\AppData\Roaming\npm\opencode.cmd` 至原生執行檔）執行 `team retry --reviewer opencode`：成功通過（`run_id=20261207T165037-326496200-000`、exit 0、不重跑 editor、保留修改、Git 中繼資料未變、`status --run` 更新為 `succeeded`、`reviewer=opencode`、`retry_count=1`、`reviewer_session_id=[REDACTED]` len=30、`review_len=573`、patch SHA-256 `9995f41cf6b4eb775d28bc06396b9ba749c56c667914f6a08a8573526a212b41`）。本輪依派工未測真實 `agy`。
 - **官方三平台 CI（run `47869302985`）**：透過瀏覽器檢視公開頁面確認全數 `completed successfully`：`test (ubuntu-latest)` 17s、`test (windows-latest)` 53s、`test (macos-latest)` 28s（總時長 5m 33s）。
+
+## 2026-12-08｜里程碑 3-1 獨立驗收（AI 主動點名交接 `--max-rounds`／`HANDOFF` 與 `team send` 補充指示）
+
+- ✅ 完成。受驗後端 `wip/backend-handoff-send @ fb050fb`（基於 `main @ 2402037`）於獨立 detached worktree 建置與驗收，未發現程式缺陷，未改動桌面主工作樹、`main` 或後端分支。
+- **Windows 離線建置與全套回歸**：MinGW GCC 15.1.0 + Ninja 零警告建置通過，完整 CTest **35/35 全過**（涵蓋 `review_output`、`process_*`、`relay_*`、`status_*`、`multi_*` 與 6 案 `rounds_*`）。獨立離線套件 `handoff_send_check.py` **4/4** 全過。
+- **WSL Ubuntu 離線建置與全套回歸**：`gcc -std=c17 -Wall -Wextra -Wpedantic` 零警告建置通過，`review_output_test` PASS；獨立離線套件 `relay_check.py` **10/10**、`status_retry_check.py` **5/5**、`multi_cli_check.py` **5/5**、`handoff_send_check.py` **4/4** 全過（本機 WSL 未安裝 CMake）。
+- **里程碑 3-1 獨立驗收項目（`tests/qa/handoff_send_check.py`）**：
+  - 多輪主動交接：`--max-rounds 3` 時第 1 輪審查輸出 `HANDOFF: @opencode <指示>`，自動派給 `opencode` 修改並交回 reviewer 審查通過（共 2 輪 4 筆 turn），`team status` 完整顯示輪次與 `HANDOFF: @opencode` 時間軸，磁碟紀錄含 `handoff_to: opencode`。
+  - 輪數上限保護：`--max-rounds 2` 時若第 2 輪仍持續輸出 `HANDOFF:`，安全停在上限不進入無限迴圈，回傳退出碼 `1`、狀態 `handoff_limit`、`round: 2 / 2`。
+  - `team send` 補充指示：對既有任務執行 `team send --run ID --editor opencode --reviewer agy --message "..."`，於同一筆 `run_id` 追加 `user_followup` 與後續編輯／審查輪次（共 5 筆 turn），並正確更新 `team status`。
+  - 邊界與相容性：非法 `--max-rounds`（`0`、`99`、`abc`）與空 `--message` 皆回傳 `2`；`HEAD` 變動時 `team send` 安全拒絕；無 `turns`／`max_rounds` 舊版紀錄可由 `team status` 正確讀取；含中文與空格路徑均通過。
+- **Windows 真實 `opencode` 審查 `team send` 隔離實測**：模擬第 1 輪編輯與審查通過後，對同筆 `run_id=20261207T172535-177525100-000` 執行 `team send --reviewer opencode --message "..."`（模擬 editor＋未設 `TEAM_OPENCODE` 直接自動解析本機真實 `opencode`）：退出碼 `0`、修改結果與 Git 中繼資料驗證無誤、`team status --run` 顯示 `status: succeeded`、`round=2`、`turns=5`（含 `user_followup`）、`reviewer: opencode`、`reviewer_session_id=[REDACTED]`（len=30）、`review_len=1026`。
+- **備註**：官方 CI run `47874728984` 的 `macos-latest` 尚待 GitHub 分配主機重跑確認（由 PM 追蹤）。
