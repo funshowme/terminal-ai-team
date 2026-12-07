@@ -5,16 +5,17 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(team src/main.c src/runner.c src/relay.c src/json.c src/review_output.c)
+add_executable(team src/main.c src/runner.c src/relay.c src/json.c src/review_output.c
+    src/buffer.c src/run_store.c)
 
 if(WIN32)
-    target_sources(team PRIVATE src/process_windows.c)
+    target_sources(team PRIVATE src/process_windows.c src/run_files_windows.c)
     target_compile_definitions(team PRIVATE _WIN32_WINNT=0x0601)
     if(MINGW)
         target_link_options(team PRIVATE -municode)
     endif()
 else()
-    target_sources(team PRIVATE src/process_posix.c)
+    target_sources(team PRIVATE src/process_posix.c src/run_files_posix.c)
     target_compile_definitions(team PRIVATE _POSIX_C_SOURCE=200809L)
     if(APPLE)
         target_compile_definitions(team PRIVATE _DARWIN_C_SOURCE)
@@ -67,5 +68,16 @@ if(BUILD_TESTING)
             "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/relay.cmake")
         set_tests_properties(relay_${case} PROPERTIES TIMEOUT 20)
+    endforeach()
+    set(status_cases empty after_success retry_review_failure retry_rejects unicode_repo worktree)
+    if(NOT WIN32)
+        list(APPEND status_cases retry_review_cancel)
+    endif()
+    foreach(case IN LISTS status_cases)
+        add_test(NAME status_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_relay>"
+            "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/status_retry.cmake")
+        set_tests_properties(status_${case} PROPERTIES TIMEOUT 25)
     endforeach()
 endif()

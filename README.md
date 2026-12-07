@@ -45,6 +45,18 @@ team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]
 1. Codex 從標準輸入讀取任務，在工作區沙箱內編輯。它回報 JSON 完成事件且程序成功結束後，程式才擷取指定 Git 路徑相對於起始提交的差異。本版審查既有追蹤路徑，差異上限 256 KiB。
 2. Claude Code 在獨立的空暫存目錄啟動。它從標準輸入收到任務背景與選定差異，且必須在 JSON 初始化事件中回報內建工具及 MCP 伺服器清單皆為空。
 3. 終端機顯示兩套 CLI 回傳的會話 ID 與 Claude 的審查結論。Codex 的變更留在測試專案供檢查。互動終端機會格式化常用 Markdown，包括標題、粗體、項目符號及程式碼。將標準輸出導向檔案時會保留原始 Markdown，方便保存 ID 與結論。
+4. 每次 `team relay` 開始時會於標準錯誤印出 `team: run <run_id>`，並透過 `git rev-parse --git-dir` 將任務紀錄以原子寫入保存於 `<git-dir>/team/runs/<run_id>.json` 與 `<git-dir>/team/latest`，不污染 `git status`，同時相容一般儲存庫與 `git worktree`。
+
+### 查詢狀態與只重跑審查
+
+~~~text
+team status --cwd REPO [--run ID]
+team retry --cwd REPO [--run ID] [--timeout-ms N]
+~~~
+
+- `team status --cwd REPO`：讀取磁碟紀錄，顯示最新一筆任務的狀態摘要（`run_id`、`status`、`stage`、`paths`、`task`、兩家會話 ID、`exit_code`、`retry_count`、`error`、是否可重試）與近期任務清單；尚無紀錄時回傳 `0`。
+- `team status --cwd REPO --run ID`：顯示指定任務完整紀錄；若任務已成功，會以相同終端機 Markdown 規則印出已保存的審查結論。查無該編號時回傳 `1`。
+- `team retry --cwd REPO [--run ID] [--timeout-ms N]`：當 Codex 已完成修改但 Claude Code 審查失敗（`review_failed`）或於審查階段被取消（`canceled` 且 `stage=review`）時，可在**不重跑 Codex** 的情況下只重跑 Claude Code 審查。重試前會核對目前 `HEAD` 仍與紀錄一致、重新擷取選定路徑差異，並沿用相同空暫存目錄與無工具限制。對 `succeeded`、`edit_failed`、`running` 或 `HEAD` 已變動的任務會拒絕並回傳非 `0`。
 
 `--timeout-ms` 以單次子程序計，預設 300000 毫秒。退出碼 `0` 表示已取得審查結論，`1` 表示接力或審查失敗，`2` 表示用法錯誤，`124` 表示逾時，`125` 表示程序無法啟動或通訊失敗，`126` 表示登入失敗，`127` 表示觸及用量或速率限制，`130` 表示已取消。
 
