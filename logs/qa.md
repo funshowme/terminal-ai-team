@@ -17,5 +17,7 @@
 
 ## 2026-12-07｜Windows 中文執行檔回歸與三平台 QA
 
-- 🟡 進行中。另建獨立工作樹驗收 `31a1136`，先複測 Windows 兩家 CLI 中文路徑，再從 `wip/qa` 啟動獨立三平台 workflow。真實 CLI 沿用前輪結果。
-- Windows 本機 MinGW 已建置，獨立離線 10/10；同一原生 mock 換成中文路徑，僅指定給 Codex 或僅指定給 Claude 都完整接力（各 1/1）。接下來等三平台執行，補上 macOS 實測結果。
+- ✅ 完成。獨立複測後端 `31a1136`。前輪 Windows 中文 CLI 執行檔路徑 P1 已確認修復。兩個反例各自改用同一個 `中文 路徑/模擬 CLI.exe`，都完成接力並通過 Claude 空目錄及無工具檢查。
+- Windows 本機 MinGW 建置通過，離線 10/10，兩個中文路徑回歸各 1/1。GitHub Actions 矩陣三平台各 10/10，並確認 Codex 與 Claude 的取消測試實際執行。Windows 另通過兩個中文路徑回歸。
+- 受驗版本既有 CTest 在 Windows 16/16、Ubuntu 17/17、macOS 17/17，三平台皆包含原本的 5 個 `team run` 測試。[獨立 QA CI](https://github.com/funshowme/terminal-ai-team/actions/runs/47819668996)、[後端官方 CI](https://github.com/funshowme/terminal-ai-team/actions/runs/47819034921)。
+- QA workflow 提交 `170d465`，固定檢出受驗版本，僅在 `wip/qa` 的 QA 檔案變更時啟動。這輪使用離線 mock，真實 CLI 結果沿用前一輪。
