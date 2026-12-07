@@ -5,7 +5,7 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(team src/main.c src/runner.c)
+add_executable(team src/main.c src/runner.c src/relay.c src/json.c)
 
 if(WIN32)
     target_sources(team PRIVATE src/process_windows.c)
@@ -31,15 +31,30 @@ install(TARGETS team RUNTIME DESTINATION bin)
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Git REQUIRED)
     add_executable(mock_agent tests/mock_agent.c)
+    add_executable(mock_relay tests/mock_relay.c)
     enable_warnings(mock_agent)
+    enable_warnings(mock_relay)
     if(NOT WIN32)
         target_compile_definitions(mock_agent PRIVATE _POSIX_C_SOURCE=200809L)
+        target_compile_definitions(mock_relay PRIVATE _POSIX_C_SOURCE=200809L)
     endif()
     foreach(case stream cancel exit timeout missing)
         add_test(NAME process_${case} COMMAND "${CMAKE_COMMAND}"
             "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_agent>"
             "-DCASE=${case}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/process.cmake")
         set_tests_properties(process_${case} PROPERTIES TIMEOUT 15)
+    endforeach()
+    set(relay_cases success auth quota timeout missing no_diff no_terminal_event unsafe review_auth)
+    if(NOT WIN32)
+        list(APPEND relay_cases interrupt)
+    endif()
+    foreach(case IN LISTS relay_cases)
+        add_test(NAME relay_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_relay>"
+            "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/relay.cmake")
+        set_tests_properties(relay_${case} PROPERTIES TIMEOUT 20)
     endforeach()
 endif()

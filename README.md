@@ -26,8 +26,28 @@ team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]
 ./build/team run -- git --version
 ~~~
 
-預設逾時為 300 秒。逾時回傳 124，啟動或執行器出錯回傳 125，Ctrl+C 取消回傳 130。其餘情況轉送子程序的結束碼。子程序的標準輸入設為 EOF，輸出原樣送回終端機。Windows 請指定原生執行檔。目前 CLI 只提供 run。
+預設逾時為 300 秒。逾時回傳 124，啟動或執行器出錯回傳 125，Ctrl+C 取消回傳 130。其餘情況轉送子程序的結束碼。子程序的標準輸入設為 EOF，輸出原樣送回終端機。Windows 請指定原生執行檔。
 
 Linux 和 macOS 透過 POSIX 程序群組進行清理，Windows 用 Job Object。會自行脫離群組或交給既有外部服務的工作需由該服務停止。
 
-下一個里程碑是接上 Codex 和 Claude Code，解析兩家的 JSON 事件並保存對話 ID，跑通一次實作與審查交接。
+## Codex 與 Claude Code 接力
+
+在已登入兩套官方 CLI 的環境中，準備一個有初始提交、工作區乾淨的小型 Git 測試專案。
+
+~~~text
+team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]
+~~~
+
+~~~shell
+./build/team relay --cwd ./isolated-demo --task "Update the greeting and keep the final newline" -- hello.txt
+~~~
+
+1. Codex 從標準輸入讀取任務，在工作區沙箱內編輯。它回報 JSON 完成事件且程序成功結束後，程式才擷取指定 Git 路徑相對於起始提交的差異。本版審查既有追蹤路徑，差異上限 256 KiB。
+2. Claude Code 在獨立的空暫存目錄啟動。它從標準輸入收到任務背景與選定差異，且必須在 JSON 初始化事件中回報內建工具及 MCP 伺服器清單皆為空。
+3. 終端機顯示兩套 CLI 回傳的會話 ID 與 Claude 的審查結論。Codex 的變更留在測試專案供檢查。可將標準輸出重導向至檔案保存 ID 與結論。
+
+`--timeout-ms` 以單次子程序計，預設 300000 毫秒。退出碼 `0` 表示已取得審查結論，`1` 表示接力或審查失敗，`2` 表示用法錯誤，`124` 表示逾時，`125` 表示程序無法啟動或通訊失敗，`126` 表示登入失敗，`127` 表示觸及用量或速率限制，`130` 表示已取消。
+
+如需指定執行檔，將 `TEAM_CODEX`、`TEAM_CLAUDE` 設為受信任的絕對路徑。個別執行可用 `TEAM_CODEX_MODEL`、`TEAM_CLAUDE_MODEL` 指定支援的模型。未設定時由各 CLI 選擇模型。
+
+CLI 契約請見 [Codex JSON 事件](https://developers.openai.com/blog/eval-skills) 與 [Claude Code 指令參考](https://code.claude.com/docs/en/cli-reference)。

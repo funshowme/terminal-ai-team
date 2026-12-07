@@ -3,6 +3,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -29,9 +32,10 @@ static void report_start_error(int fd)
     _exit(125);
 }
 
-static void launch_child(int pipes[3][2], const char *cwd, char *const args[])
+static void launch_child(int pipes[3][2], const char *cwd, char *const args[],
+                         int input_fd)
 {
-    int input = open("/dev/null", O_RDONLY);
+    int input = input_fd == -1 ? open("/dev/null", O_RDONLY) : input_fd;
     if (input == -1 || setpgid(0, 0) == -1
         || signal(SIGPIPE, SIG_DFL) == SIG_ERR
         || (cwd != NULL && chdir(cwd) == -1)
@@ -47,10 +51,19 @@ static void launch_child(int pipes[3][2], const char *cwd, char *const args[])
     report_start_error(pipes[2][1]);
 }
 
-int process_start(Process *process, const char *cwd, char *const args[])
+int process_start(Process *process, const char *cwd, char *const args[],
+                  const char *input, size_t input_size)
 {
     int pipes[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
     int result = -1;
+    FILE *input_file = NULL;
+    if (input != NULL) {
+        input_file = tmpfile();
+        if (input_file == NULL || fwrite(input, 1, input_size, input_file) != input_size
+            || fseek(input_file, 0, SEEK_SET) != 0) {
+            goto done;
+        }
+    }
     if (open_pipe(pipes[0], O_NONBLOCK) != 0
         || open_pipe(pipes[1], O_NONBLOCK) != 0
         || open_pipe(pipes[2], 0) != 0) {
@@ -63,7 +76,7 @@ int process_start(Process *process, const char *cwd, char *const args[])
         goto done;
     }
     if (child == 0) {
-        launch_child(pipes, cwd, args);
+        launch_child(pipes, cwd, args, input_file == NULL ? -1 : fileno(input_file));
     }
     close(pipes[2][1]);
     pipes[2][1] = -1;
@@ -89,6 +102,9 @@ int process_start(Process *process, const char *cwd, char *const args[])
     result = 0;
 
 done:
+    if (input_file != NULL) {
+        fclose(input_file);
+    }
     for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 2; j++) {
             if (pipes[i][j] != -1) {
@@ -149,4 +165,28 @@ void process_pause(void)
 {
     const struct timespec delay = {.tv_nsec = 10000000};
     nanosleep(&delay, NULL);
+}
+
+char *process_temp_dir(void)
+{
+    const char *root = getenv("TMPDIR");
+    if (root == NULL || *root != '/') {
+        root = "/tmp";
+    }
+    const char suffix[] = "/team-review-XXXXXX";
+    size_t size = strlen(root) + sizeof(suffix);
+    char *path = malloc(size);
+    if (path != NULL) {
+        snprintf(path, size, "%s%s", root, suffix);
+        if (mkdtemp(path) == NULL) {
+            free(path);
+            path = NULL;
+        }
+    }
+    return path;
+}
+
+void process_remove_temp_dir(const char *path)
+{
+    rmdir(path);
 }

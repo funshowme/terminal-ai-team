@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "relay.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -42,7 +43,8 @@ static bool interrupted(void)
 
 static int usage(FILE *stream)
 {
-    fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n",
+    fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n"
+          "       team relay --cwd REPO [--timeout-ms N] --task TASK -- PATH [PATH ...]\n",
           stream);
     return stream == stdout ? 0 : 2;
 }
@@ -52,11 +54,13 @@ static int command_main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
         return usage(stdout);
     }
-    if (argc < 2 || strcmp(argv[1], "run") != 0) {
+    bool relay = argc >= 2 && strcmp(argv[1], "relay") == 0;
+    if (argc < 2 || (!relay && strcmp(argv[1], "run") != 0)) {
         return usage(stderr);
     }
 
     RunOptions options = {.timeout_ms = 300000, .interrupted = interrupted};
+    const char *task = NULL;
     int index = 2;
     while (index < argc && strcmp(argv[index], "--") != 0) {
         const char *name = argv[index++];
@@ -66,6 +70,8 @@ static int command_main(int argc, char **argv)
         const char *value = argv[index++];
         if (strcmp(name, "--cwd") == 0) {
             options.cwd = value;
+        } else if (relay && strcmp(name, "--task") == 0) {
+            task = value;
         } else if (strcmp(name, "--timeout-ms") == 0) {
             errno = 0;
             unsigned long long ms = strtoull(value, NULL, 10);
@@ -82,6 +88,9 @@ static int command_main(int argc, char **argv)
         return usage(stderr);
     }
     options.args = &argv[index + 1];
+    if (relay && (options.cwd == NULL || options.cwd[0] == '\0' || task == NULL)) {
+        return usage(stderr);
+    }
 
 #ifdef _WIN32
     if (!SetConsoleCtrlHandler(interrupt_handler, TRUE)
@@ -99,7 +108,7 @@ static int command_main(int argc, char **argv)
         return 125;
     }
 #endif
-    return run_process(&options);
+    return relay ? run_relay(&options, task, options.args) : run_process(&options);
 }
 
 #ifdef _WIN32

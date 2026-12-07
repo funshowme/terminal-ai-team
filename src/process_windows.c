@@ -92,7 +92,53 @@ static wchar_t *make_command_line(char *const args[])
     return command;
 }
 
-int process_start(Process *process, const char *cwd, char *const args[])
+static bool temp_name(wchar_t path[MAX_PATH])
+{
+    static unsigned long sequence;
+    DWORD length = GetTempPathW(MAX_PATH, path);
+    if (length == 0 || length >= MAX_PATH) {
+        return false;
+    }
+    int written = swprintf(path + length, MAX_PATH - length, L"team-%lu-%llu-%lu",
+                           (unsigned long)GetCurrentProcessId(),
+                           (unsigned long long)GetTickCount64(), ++sequence);
+    return written > 0 && (DWORD)written < MAX_PATH - length;
+}
+
+static HANDLE open_input(SECURITY_ATTRIBUTES *inherit, const char *input, size_t size)
+{
+    if (input == NULL) {
+        return CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
+    wchar_t path[MAX_PATH];
+    for (int attempt = 0; attempt < 8 && temp_name(path); attempt++) {
+        HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, inherit,
+                                  CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY
+                                  | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (file == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_EXISTS) {
+                continue;
+            }
+            break;
+        }
+        DWORD written;
+        HANDLE read_only = INVALID_HANDLE_VALUE;
+        if (size <= MAXDWORD && WriteFile(file, input, (DWORD)size, &written, NULL)
+            && written == size && SetFilePointer(file, 0, NULL, FILE_BEGIN) == 0) {
+            if (!DuplicateHandle(GetCurrentProcess(), file, GetCurrentProcess(),
+                                 &read_only, GENERIC_READ, TRUE, 0)) {
+                read_only = INVALID_HANDLE_VALUE;
+            }
+        }
+        CloseHandle(file);
+        return read_only;
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+int process_start(Process *process, const char *cwd, char *const args[],
+                  const char *input, size_t input_size)
 {
     *process = (Process){0};
     wchar_t *command = make_command_line(args);
@@ -114,8 +160,7 @@ int process_start(Process *process, const char *cwd, char *const args[])
             goto done;
         }
     }
-    handles[2] = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                             &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    handles[2] = open_input(&inherit, input, input_size);
     if (handles[2] == INVALID_HANDLE_VALUE) {
         goto done;
     }
@@ -232,4 +277,38 @@ uint64_t process_now_ms(void)
 void process_pause(void)
 {
     Sleep(10);
+}
+
+char *process_temp_dir(void)
+{
+    wchar_t path[MAX_PATH];
+    for (int attempt = 0; attempt < 8 && temp_name(path); attempt++) {
+        if (!CreateDirectoryW(path, NULL)) {
+            if (GetLastError() == ERROR_ALREADY_EXISTS) {
+                continue;
+            }
+            break;
+        }
+        int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
+                                         NULL, 0, NULL, NULL);
+        char *utf8 = length > 0 ? malloc((size_t)length) : NULL;
+        if (utf8 != NULL
+            && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
+                                   utf8, length, NULL, NULL) != 0) {
+            return utf8;
+        }
+        free(utf8);
+        RemoveDirectoryW(path);
+        break;
+    }
+    return NULL;
+}
+
+void process_remove_temp_dir(const char *path)
+{
+    wchar_t *wide = to_wide(path);
+    if (wide != NULL) {
+        RemoveDirectoryW(wide);
+    }
+    free(wide);
 }
