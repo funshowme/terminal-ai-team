@@ -1,0 +1,142 @@
+#include "runner.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+static volatile LONG was_interrupted;
+
+static BOOL WINAPI interrupt_handler(DWORD event)
+{
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
+        return FALSE;
+    }
+    InterlockedExchange(&was_interrupted, 1);
+    return TRUE;
+}
+
+static bool interrupted(void)
+{
+    return InterlockedCompareExchange(&was_interrupted, 0, 0) != 0;
+}
+#else
+static volatile sig_atomic_t was_interrupted;
+
+static void interrupt_handler(int signal_number)
+{
+    (void)signal_number;
+    was_interrupted = 1;
+}
+
+static bool interrupted(void)
+{
+    return was_interrupted != 0;
+}
+#endif
+
+static int usage(FILE *stream)
+{
+    fputs("Usage: team run [--cwd DIRECTORY] [--timeout-ms N] -- PROGRAM [ARG ...]\n",
+          stream);
+    return stream == stdout ? 0 : 2;
+}
+
+static int command_main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        return usage(stdout);
+    }
+    if (argc < 2 || strcmp(argv[1], "run") != 0) {
+        return usage(stderr);
+    }
+
+    RunOptions options = {.timeout_ms = 300000, .interrupted = interrupted};
+    int index = 2;
+    while (index < argc && strcmp(argv[index], "--") != 0) {
+        const char *name = argv[index++];
+        if (index == argc) {
+            return usage(stderr);
+        }
+        const char *value = argv[index++];
+        if (strcmp(name, "--cwd") == 0) {
+            options.cwd = value;
+        } else if (strcmp(name, "--timeout-ms") == 0) {
+            errno = 0;
+            unsigned long long ms = strtoull(value, NULL, 10);
+            if (!*value || value[strspn(value, "0123456789")] != '\0'
+                || errno == ERANGE || ms == 0 || ms > UINT64_MAX) {
+                return usage(stderr);
+            }
+            options.timeout_ms = (uint64_t)ms;
+        } else {
+            return usage(stderr);
+        }
+    }
+    if (index + 1 >= argc || argv[index + 1][0] == '\0') {
+        return usage(stderr);
+    }
+    options.args = &argv[index + 1];
+
+#ifdef _WIN32
+    if (!SetConsoleCtrlHandler(interrupt_handler, TRUE)
+        || _setmode(_fileno(stdout), _O_BINARY) == -1
+        || _setmode(_fileno(stderr), _O_BINARY) == -1) {
+        return 125;
+    }
+#else
+    struct sigaction action = {0};
+    action.sa_handler = interrupt_handler;
+    sigemptyset(&action.sa_mask);
+    if (sigaction(SIGINT, &action, NULL) != 0
+        || sigaction(SIGTERM, &action, NULL) != 0
+        || signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        return 125;
+    }
+#endif
+    return run_process(&options);
+}
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide_argv)
+{
+    char **argv = calloc((size_t)argc + 1, sizeof(*argv));
+    if (argv == NULL) {
+        return 125;
+    }
+
+    int result = 125;
+    int index = 0;
+    for (; index < argc; index++) {
+        int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_argv[index],
+                                         -1, NULL, 0, NULL, NULL);
+        if (length == 0) {
+            break;
+        }
+        argv[index] = malloc((size_t)length);
+        if (argv[index] == NULL
+            || WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_argv[index],
+                                   -1, argv[index], length, NULL, NULL) == 0) {
+            break;
+        }
+    }
+    if (index == argc) {
+        result = command_main(argc, argv);
+    }
+    for (int i = 0; i < argc; i++) {
+        free(argv[i]);
+    }
+    free(argv);
+    return result;
+}
+#else
+int main(int argc, char **argv)
+{
+    return command_main(argc, argv);
+}
+#endif

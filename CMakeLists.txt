@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.20)
+project(terminal_ai_team VERSION 0.1.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+add_executable(team src/main.c src/runner.c)
+
+if(WIN32)
+    target_sources(team PRIVATE src/process_windows.c)
+    target_compile_definitions(team PRIVATE _WIN32_WINNT=0x0601)
+    if(MINGW)
+        target_link_options(team PRIVATE -municode)
+    endif()
+else()
+    target_sources(team PRIVATE src/process_posix.c)
+    target_compile_definitions(team PRIVATE _POSIX_C_SOURCE=200809L)
+endif()
+
+function(enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+enable_warnings(team)
+install(TARGETS team RUNTIME DESTINATION bin)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(mock_agent tests/mock_agent.c)
+    enable_warnings(mock_agent)
+    if(NOT WIN32)
+        target_compile_definitions(mock_agent PRIVATE _POSIX_C_SOURCE=200809L)
+    endif()
+    foreach(case stream cancel exit timeout missing)
+        add_test(NAME process_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_agent>"
+            "-DCASE=${case}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/process.cmake")
+        set_tests_properties(process_${case} PROPERTIES TIMEOUT 15)
+    endforeach()
+endif()
