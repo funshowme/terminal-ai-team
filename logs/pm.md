@@ -67,3 +67,7 @@
 ## 2026-12-08 01:23 後端交付 fb050fb（3-1 主動交接與 team send），轉交 QA 獨立驗收
 - 後端工程師交付 wip/backend-handoff-send @ fb050fb：實作 --max-rounds 多輪 HANDOFF: @<agent> 交接循環、達上限回傳 1、team send 補充指示與持久化時間軸；Windows CTest 35/35、WSL 37/37，遠端 Windows/Linux CI (47874728984) 通過（macOS 因 GitHub 託管機台未分配而結束）。
 - 已核對桌面 main (2402037) 未變動，已派測試和部屬工程師獨立驗收（待開草稿 PR #4 時亦會自動重觸發 macOS CI）。
+
+## 2026-12-08 01:27 里程碑 3-1 獨立驗收通過，已開草稿 PR #4
+- 測試和部屬工程師完成 wip/backend-handoff-send @ fb050fb 獨立驗收（Status: done，0 缺陷，紀錄已推至 origin/wip/qa @ 3b23a8c）：Windows CTest 35/35、Windows/WSL 獨立套件全過、Windows 真實 opencode 審查 team send 實測通過。
+- 已建立草稿 PR #4 (https://github.com/funshowme/terminal-ai-team/pull/4) 並重觸發三平台 CI，待 Sean 決定是否合併或先試玩。
