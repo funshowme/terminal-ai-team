@@ -46,6 +46,7 @@ const char *run_status_name(RunStatus status);
 const char *run_stage_name(RunStage stage);
 bool run_can_retry(const RunRecord *record);
 
+bool run_id_valid(const char *id);
 bool run_store_open(RunStore *store, const char *git_directory, bool create);
 void run_store_close(RunStore *store);
 bool run_record_create(RunRecord *record, const RunStore *store, AgentKind editor,
