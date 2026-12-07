@@ -32,3 +32,8 @@
 - 後端工程師交付 wip/backend-status-retry @ 5b8b04b（Windows CTest 23/23、WSL 25/25、GitHub Actions Ubuntu 與 Windows 皆綠燈，macOS 排隊中）。
 - 已確認桌面 main (59dc3b1) 未變動，並派測試和部屬工程師獨立驗證離線測試、中文路徑、真實 Codex 修改後只重跑真實 Claude 審查的完整流程，以及追蹤 macOS CI。
 - 註：管理員此終端機查詢 GitHub API／push 仍遇 TLS 憑證檢查（SEC_E_UNTRUSTED_ROOT），未繞過，本紀錄暫存本機 wip/pm。
+
+## 2026-12-08 00:00 獨立驗收完成，已開草稿 PR #2
+- 測試和部屬工程師完成 wip/backend-status-retry @ 5b8b04b 獨立驗收（未發現程式缺陷）：Windows CTest 23/23、Windows/WSL 獨立接力 10/10 + status/retry 5/5 全過，並跑通 Windows 真實 Claude Code team retry（不重跑 Codex、保留修改、retry_count=1）。
+- 外部環境項目：真實 Codex 目前觸及用量上限 (exit 127)；run 47854912976 的 macOS CI 因 GitHub 託管機台配額遭取消；本機 git push 遇 TLS 憑證檢查（wip/qa @ 1348276 與 wip/pm 暫存本機）。
+- 已透過 GitHub MCP 建立草稿 PR #2 (https://github.com/funshowme/terminal-ai-team/pull/2) 並重觸發三平台 CI，待 Sean 決定是否合併或先本機試玩。
