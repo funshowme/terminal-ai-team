@@ -19,3 +19,4 @@
 - 核對後端 wip/backend 37bfc66 和遠端三平台 CI 結果，皆通過。後端回報 Windows 隔離專案以模型覆寫完成一次真實接力；未自行重現該次。已交 QA 對接實際命令，獨立驗收精確差異、唯讀審查、錯誤和取消，待交件。
 - 獨立 QA（wip/qa dee428e）回報 Windows 與 WSL 各 10/10 且完成 Windows 真實接力。Windows 覆寫 Codex／Claude 執行檔若含中文，對應階段回傳 125；已核對兩處仍讀窄字元環境變數，已派後端修正兩路並補回歸。修正交件後再驗兩條中文路徑與 macOS 獨立 10 案，main 保留基準。
 - 後端 wip/backend 31a1136 修正 Windows 執行檔及模型覆寫的字元編碼，我已核對三平台 CI 通過。已派 QA 針對兩個中文執行檔覆寫案例與 macOS 獨立 10 案複驗。
+- 獨立 QA 已確認 Windows 中文覆寫兩案修復，且 Windows、Linux、macOS 各 10 項接力通過。已核對受驗版本 31a1136、QA CI 47819668996，並建立草稿 PR #1 供 Sean 審閱。PR 以 wip/backend 對 main，獨立驗收證據附於描述，待 Sean 決定合併。
