@@ -63,3 +63,7 @@
 - 已確認桌面主線同步至 main @ 2402037。
 - 依步驟拆分為 3-1（AI 主動交接引擎與補充指示）與 3-2（終端機分欄工作台）。
 - 已派工給後端工程師於獨立分支 wip/backend-handoff-send 實作 --max-rounds N 與 HANDOFF: @<agent> 多輪交接循環、team send 補充指示、多輪時間軸持久化與 team status 時間軸顯示。
+
+## 2026-12-08 01:23 後端交付 fb050fb（3-1 主動交接與 team send），轉交 QA 獨立驗收
+- 後端工程師交付 wip/backend-handoff-send @ fb050fb：實作 --max-rounds 多輪 HANDOFF: @<agent> 交接循環、達上限回傳 1、team send 補充指示與持久化時間軸；Windows CTest 35/35、WSL 37/37，遠端 Windows/Linux CI (47874728984) 通過（macOS 因 GitHub 託管機台未分配而結束）。
+- 已核對桌面 main (2402037) 未變動，已派測試和部屬工程師獨立驗收（待開草稿 PR #4 時亦會自動重觸發 macOS CI）。
