@@ -1,6 +1,6 @@
 # Terminal AI Team
 
-用純 C17 開發的跨平台終端機協作工具。第一個里程碑是子程序執行器，可指定工作目錄、即時轉送標準輸出與錯誤訊息，並在取消或逾時時清理受管理的子程序。測試使用模擬 AI，無需帳號。
+用純 C17 開發的跨平臺終端機協作工具。第一個里程碑是子程序執行器，可指定工作目錄、即時轉送標準輸出與錯誤訊息，並在取消或逾時時清理受管理的子程序。測試使用模擬 AI，無需帳號。
 
 ## 建置和測試
 
@@ -35,7 +35,7 @@ Linux 和 macOS 透過 POSIX 程序群組進行清理，Windows 用 Job Object�
 在已登入對應官方 CLI 的環境中，準備一個有初始提交、工作區乾淨的小型 Git 測試專案。
 
 ~~~text
-team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--timeout-ms N] --task TASK -- PATH [PATH ...]
+team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--max-rounds N] [--timeout-ms N] --task TASK -- PATH [PATH ...]
 ~~~
 
 `AGENT` 支援 `codex`、`claude`、`agy`、`opencode`（預設 `--editor codex --reviewer claude`；非法名稱回傳 `2`）。
@@ -48,7 +48,23 @@ team relay --cwd REPO [--editor AGENT] [--reviewer AGENT] [--timeout-ms N] --tas
 1. 修改 AI（`--editor`）從標準輸入讀取任務，在目標工作區內編輯（`codex` 用 `--sandbox workspace-write`、`claude` 用 `--permission-mode acceptEdits --allowedTools Edit,Write,Read`、`agy` 用 `--mode accept-edits`、`opencode` 用 `run --format json --archived --auto`）。它回報 JSON 完成事件且程序成功結束後，程式才擷取指定 Git 路徑相對於起始提交的差異。本版審查既有追蹤路徑，差異上限 256 KiB。
 2. 審查 AI（`--reviewer`）在獨立的空暫存目錄啟動，從標準輸入收到任務背景與選定差異（`claude` 強制驗證內建工具與 MCP 清單為空；`codex` 用 `--sandbox read-only --skip-git-repo-check`；`agy` 用 `--mode plan`；`opencode` 用 `run --format json --archived --agent plan`）。
 3. 終端機顯示兩套 CLI 回傳的會話 ID 與審查結論。修改 AI 的變更留在測試專案供檢查。互動終端機會格式化常用 Markdown，包括標題、粗體、項目符號及程式碼。將標準輸出導向檔案時會保留原始 Markdown，方便保存 ID 與結論。
-4. 每次 `team relay` 開始時會於標準錯誤印出 `team: run <run_id>`，並透過 `git rev-parse --git-dir` 將任務紀錄以原子寫入保存於 `<git-dir>/team/runs/<run_id>.json`（含 `editor`、`reviewer`、`editor_session_id`、`reviewer_session_id`）與 `<git-dir>/team/latest`，不污染 `git status`，同時相容一般儲存庫、`git worktree` 與舊版僅含 `codex_session_id`/`claude_session_id` 的紀錄。
+4. 每次 `team relay` 開始時會於標準錯誤印出 `team: run <run_id>`，並透過 `git rev-parse --git-dir` 將任務紀錄以原子寫入保存於 `<git-dir>/team/runs/<run_id>.json`（含 `editor`、`reviewer`、`editor_session_id`、`reviewer_session_id`）與 `<git-dir>/team/latest`，不汙染 `git status`，同時相容一般儲存庫、`git worktree` 與舊版僅含 `codex_session_id`/`claude_session_id` 的紀錄。
+
+### 多輪修正與補充指示
+
+~~~shell
+team relay --cwd ./demo --max-rounds 3 --task "修正摘要的換行" -- summary.txt
+team status --cwd ./demo
+team send --cwd ./demo --editor opencode --max-rounds 2 --message "也請處理空白摘要"
+~~~
+
+每輪包含一次修改與一次審查。預設只跑一輪。指定 2 到 10 輪時，審查者可在獨立一行寫下 `HANDOFF: @opencode 補上結尾換行`，程式會採用第一條有效指示，讓指定的 AI 修改原路徑，再將相對於初始提交的差異交回同一位審查者。每輪都套用原有的差異大小限制與審查隔離。最後一輪仍有交接時，程式保存審查內容，以 `handoff_limit` 結束並回傳 `1`。
+
+~~~text
+team send --cwd REPO [--run ID] [--editor AGENT] [--reviewer AGENT] [--max-rounds N] [--timeout-ms N] --message TEXT
+~~~
+
+`team send` 預設延續最新任務及上一輪的兩位 AI。工作區須位於原始提交，且任務已停止。每次補充指示都有獨立的輪數額度，預設一輪。任務編號與指定路徑沿用原紀錄，輪次接續累計。`team status` 顯示累計輪次與本次可達的最後輪次，時間軸列出使用者補充、修改者、審查者與交接對象。磁碟紀錄另含每次執行的會話 ID、退出碼與摘要。
 
 ### 查詢狀態與只重跑審查
 

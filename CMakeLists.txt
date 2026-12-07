@@ -89,4 +89,11 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/multi_cli.cmake")
         set_tests_properties(multi_${case} PROPERTIES TIMEOUT 25)
     endforeach()
+    foreach(case handoff_pass handoff_limit invalid_handoff followup send_reject retry_handoff)
+        add_test(NAME rounds_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_relay>"
+            "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/handoff_send.cmake")
+        set_tests_properties(rounds_${case} PROPERTIES TIMEOUT 30)
+    endforeach()
 endif()

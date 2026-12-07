@@ -6,10 +6,19 @@
 
 enum { RUN_ID_LENGTH = 29, RUN_TIME_LENGTH = 20, RUN_RECENT_COUNT = 5 };
 
-typedef enum { RUN_RUNNING, RUN_EDIT_FAILED, RUN_REVIEW_FAILED, RUN_SUCCEEDED, RUN_CANCELED } RunStatus;
+typedef enum { RUN_RUNNING, RUN_EDIT_FAILED, RUN_REVIEW_FAILED, RUN_SUCCEEDED, RUN_CANCELED, RUN_HANDOFF_LIMIT } RunStatus;
 typedef enum { RUN_EDIT, RUN_DIFF, RUN_REVIEW, RUN_DONE } RunStage;
 
 typedef struct {
+    unsigned round;
+    int exit_code;
+    char *role, *agent, *session_id, *status, *handoff_to, *message;
+} RunTurn;
+
+typedef struct {
+    unsigned round, max_rounds, round_limit;
+    RunTurn *turns;
+    size_t turn_count;
     char id[RUN_ID_LENGTH + 1];
     char created_at[RUN_TIME_LENGTH + 1], updated_at[RUN_TIME_LENGTH + 1];
     RunStatus status;
@@ -41,6 +50,8 @@ bool run_store_open(RunStore *store, const char *git_directory, bool create);
 void run_store_close(RunStore *store);
 bool run_record_create(RunRecord *record, const RunStore *store, AgentKind editor,
                        AgentKind reviewer, const char *task, const char *head, char **paths);
+bool run_add_turn(RunRecord *record, const char *role, const char *agent, const char *session,
+                  const char *status, int code, const char *handoff, const char *message);
 void run_record_free(RunRecord *record);
 
 /* Read/list return 0 on success (including an empty list), 1 for an unknown ID, -1 on error. */

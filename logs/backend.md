@@ -39,3 +39,10 @@
 - 擴充 `tests/mock_relay.c` 並新增 `tests/multi_cli.cmake`（6 組跨組合、更換 reviewer 重試、非法名稱、舊版紀錄相容、中文含空格覆寫測試），同步更新 `README.md`（OpenCC 0 簡體字）。
 - 本機驗證：Windows MinGW CTest **29/29 全過（0 警告）**，WSL Ubuntu CTest **31/31 全過（0 警告）**。
 - 真實 CLI 隔離實測：在隔離暫存專案以 mock editor + 真實本機 `opencode`（未設 `TEAM_OPENCODE`，驗證自動解析原生 `opencode.exe`）完成 `--reviewer opencode` 審查，退出碼 0，正確擷取會話 ID（脫敏：`ses_daea...`）與完整審查結論並落盤至 `team status`。本機 `agy` 尚未登入（回報 `Authentication required`），未執行真實 `agy` 呼叫。
+
+## 2026-12-08｜里程碑 3-1
+
+- 從 2402037 建立獨立分支 wip/backend-handoff-send。接力支援 1 至 10 輪，審查者可點名下一位修改者。用盡輪數仍要求修正時保存 handoff_limit 並回傳 1。
+- team send 在相同任務補充指示、指定修改者及審查者。每次接續都檢查工作區鎖與起始提交。審查重試保留同一輪次，新的交接才遞增輪次。
+- 任務 JSON 保存各輪角色、會話、交接對象、摘要與退出碼。team status 顯示時間軸。舊紀錄預設為第一輪。
+- 六組新增的 CTest 使用模擬 CLI，涵蓋跨 AI 修改後再審、輪數上限、無效點名、同編號補充與換人、參數與提交檢查、失敗後只重審再交接。Windows 35/35、WSL 37/37；本輪未使用真實模型。
