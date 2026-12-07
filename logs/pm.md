@@ -21,3 +21,4 @@
 - 後端 wip/backend 31a1136 修正 Windows 執行檔及模型覆寫的字元編碼，我已核對三平台 CI 通過。已派 QA 針對兩個中文執行檔覆寫案例與 macOS 獨立 10 案複驗。
 - 獨立 QA 已確認 Windows 中文覆寫兩案修復，且 Windows、Linux、macOS 各 10 項接力通過。已核對受驗版本 31a1136、QA CI 47819668996，並建立草稿 PR #1 供 Sean 審閱。PR 以 wip/backend 對 main，獨立驗收證據附於描述，待 Sean 決定合併。
 - 依 Sean 要求準備 PR #1 的 Windows 本機試玩。桌面專案的 build-preview 以固定版本 31a1136 建置，附 play-relay.cmd，每次建立隔離示範 repo。Windows CTest 16/16，另用真實 Codex 和 Claude Code 跑過啟動器，僅 hello.txt 更新為 Hello, AI team.，並取得無需修正的 Claude 審查。主工作樹仍乾淨。
+- Sean 確認合併 PR #1。已把試玩確認的 Markdown／底線變更納入接力 PR，精確版 34ecc60 通過三平台 CI。已合併至 main 59dc3b1，桌面專案已快轉同步，合併後本機 Windows 建置與 17 項測試通過。
