@@ -54,3 +54,4 @@
 - 左欄依時間新到舊列出任務與狀態徽章，選取以 > 加反白標示；右欄顯示摘要、交接時間軸與最新審查全文，可捲動。n、s、r 暫離分欄後呼叫既有 run_relay、run_send、run_retry，完成後按 Enter 返回並選中新任務。
 - --render-once 或非 TTY 輸出單幀純文字；寬 60–300、高 14–120，非法回傳 2；未知 --run 回傳 1；無法取得尺寸時用 100x28。
 - 新增 tests/ui.cmake 五組（空狀態、非法參數、多輪時間軸、指定任務、中文與空格路徑 UTF-8）。Windows 40/40、WSL 42/42。另以虛擬終端機實測：Windows 新增任務、重試與補充流程；WSL 方向鍵、捲動、重新載入及 q、Esc、SIGINT、SIGTERM 離開後終端機還原。本輪未使用真實模型。
+- MSVC 修正：補齊 `src/ui_terminal.c` 的 Windows 10 主控臺旗標防呆定義，並將 `src/ui.c` 的 `small` 改名為 `too_small` 以避開 Windows `<rpcndr.h>` 的 `#define small char` 巨集衝突；掃描 `src/` 全檔確認無 `small`、`near`、`far`、`interface`、`pascal` 碰撞，雙平台 CTest 複測全過。

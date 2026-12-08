@@ -230,9 +230,9 @@ int run_ui(const RunOptions *options, const char *id, bool once, int width, int 
         ui_dimensions(&w, &h);
         w = width ? width : w > 300 ? 300 : w;
         h = height ? height : h > 120 ? 120 : h;
-        bool small = w < 60 || h < 14;
+        bool too_small = w < 60 || h < 14;
         if (dirty || w != previous_w || h != previous_h) {
-            if (small) {
+            if (too_small) {
                 fputs(interactive ? "\033[H\033[JResize to at least 60x14 (q to quit)." :
                                     "Resize to at least 60x14.\n", stdout);
                 fflush(stdout);
@@ -250,7 +250,7 @@ int run_ui(const RunOptions *options, const char *id, bool once, int width, int 
             if (options->interrupted()) code = 130;
             break;
         }
-        if (key == UI_IDLE || small) continue;
+        if (key == UI_IDLE || too_small) continue;
         dirty = true;
         view.notice = NULL;
         if ((key == 'j' && view.selected + 1 < view.count) || (key == 'k' && view.selected)) {
