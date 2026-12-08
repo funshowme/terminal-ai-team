@@ -81,3 +81,7 @@
 - 後端工程師交付 wip/backend-tui @ f079074：本機 Windows MinGW CTest 40/40、WSL 42/42 全過；透過公開 GitHub API 確認 run 47889441786 中 ubuntu-latest 與 macos-latest 皆已綠燈。
 - 唯一阻擋：windows-latest (MSVC) 於 cmake --build build --config Release 失敗（job 146875343469）。因本機僅裝 MinGW、瀏覽器未登入 GitHub 且 gh 遇憑證驗證失敗（未繞過），無法讀取 Actions 詳細編譯錯誤行。
 - 待 Sean 醒來貼回 job 146875343469 的錯誤訊息後，立刻交由後端修正、QA 驗收並合併。
+
+## 2026-12-08 10:57 已定位 Windows MSVC 失敗根因並派回後端修正
+- Sean 協助查出 run 47889441786 Windows MSVC 錯誤：src/ui.c 的 bool small 撞到 Windows rpcndr.h 的 #define small char 巨集 (C2632)。
+- 已通知後端工程師將 small 改為 too_small，全檔清查 small/near/far/interface 等 Windows 巨集名稱，重跑本機測試並推送至 wip/backend-tui 確認 Windows CI 轉綠後交 QA 驗收。
