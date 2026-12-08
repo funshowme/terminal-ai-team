@@ -91,3 +91,9 @@
 - 三平台 GitHub Actions CI（run 47975068137：ubuntu-latest、windows-latest、macos-latest）已全綠。
 - 已核對 `91c7c32` 改動與桌面 `main` 乾淨狀態，派交測試和部屬工程師進行獨立驗收。
 
+
+## 2026-12-08 11:09｜里程碑 3-2 QA 驗收全過，PR #5 合併與桌面同步完成
+- 測試和部屬工程師完成 `origin/wip/backend-tui @ 91c7c32` 獨立驗收（Windows 40/40 CTest + 回歸 + Win32 ConPTY 互動 3/3；WSL 零警告 + 回歸 + POSIX PTY 5/5；三平台 CI run 47975068137 全綠），紀錄推至 `origin/wip/qa @ 50531fe`。
+- 依 Sean 事前授權建立並合併 PR #5（`main @ d3f6de7`）。
+- 已自動同步桌面專案 `C:\Users\user\Desktop\terminal project` 至 `main @ d3f6de7`，重新編譯 Windows `team.exe` 零警告，本機 CTest 40/40 全數通過。三階段路線圖全部完成。
+
