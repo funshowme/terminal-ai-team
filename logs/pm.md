@@ -85,3 +85,9 @@
 ## 2026-12-08 10:57 已定位 Windows MSVC 失敗根因並派回後端修正
 - Sean 協助查出 run 47889441786 Windows MSVC 錯誤：src/ui.c 的 bool small 撞到 Windows rpcndr.h 的 #define small char 巨集 (C2632)。
 - 已通知後端工程師將 small 改為 too_small，全檔清查 small/near/far/interface 等 Windows 巨集名稱，重跑本機測試並推送至 wip/backend-tui 確認 Windows CI 轉綠後交 QA 驗收。
+
+## 2026-12-08 11:00｜里程碑 3-2 後端 MSVC 修正完成，派工 QA 獨立驗收
+- 後端工程師已將 `src/ui.c` 的 `small` 改名為 `too_small` 並全掃 `src/` 避開 Windows 系統巨集，推送 `wip/backend-tui @ 91c7c32`。
+- 三平台 GitHub Actions CI（run 47975068137：ubuntu-latest、windows-latest、macos-latest）已全綠。
+- 已核對 `91c7c32` 改動與桌面 `main` 乾淨狀態，派交測試和部屬工程師進行獨立驗收。
+
