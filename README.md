@@ -4,6 +4,12 @@
 
 它可以幫你把 **Codex、Claude Code、agy、OpenCode** 四家命令列 AI 串成團隊：指定一家負責改程式、另一家負責唯讀審查；審查發現問題時能自動點名隊友多輪修正；中途斷線或額度用完也能保留修改、直接換另一家繼續審查；還可以打開**終端機左右分欄互動工作台（`team ui`）**即時追蹤與操作。
 
+### 🎬 影片教學（約 2 分鐘，中文旁白）
+
+[![team 使用教學影片](docs/tutorial-cover.jpg)](docs/team-tutorial.mp4)
+
+點上方圖片即可觀看：從加入 PATH 開始，實際示範 `team relay`、`status`、`retry`、`send` 與 `team ui`。
+
 ---
 
 ## 一、系統需求與前置準備
