@@ -59,3 +59,14 @@
   - 邊界與相容性：非法 `--max-rounds`（`0`、`99`、`abc`）與空 `--message` 皆回傳 `2`；`HEAD` 變動時 `team send` 安全拒絕；無 `turns`／`max_rounds` 舊版紀錄可由 `team status` 正確讀取；含中文與空格路徑均通過。
 - **Windows 真實 `opencode` 審查 `team send` 隔離實測**：模擬第 1 輪編輯與審查通過後，對同筆 `run_id=20261207T172535-177525100-000` 執行 `team send --reviewer opencode --message "..."`（模擬 editor＋未設 `TEAM_OPENCODE` 直接自動解析本機真實 `opencode`）：退出碼 `0`、修改結果與 Git 中繼資料驗證無誤、`team status --run` 顯示 `status: succeeded`、`round=2`、`turns=5`（含 `user_followup`）、`reviewer: opencode`、`reviewer_session_id=[REDACTED]`（len=30）、`review_len=1026`。
 - **備註**：官方 CI run `47874728984` 的 `macos-latest` 尚待 GitHub 分配主機重跑確認（由 PM 追蹤）。
+
+## 2026-12-08｜里程碑 3-2 獨立驗收（純 C17 終端機左右分欄互動工作台 `team ui`）
+
+- ✅ 完成。受驗後端 `origin/wip/backend-tui @ 91c7c32` 於獨立 detached worktree 建置與驗收，未發現程式缺陷，未改動桌面主工作樹、`main` 或後端分支。
+- **Windows 離線建置與全套回歸**：MinGW GCC 15.1.0 + Ninja 零警告建置通過，完整 CTest **40/40 全過**（涵蓋 `review_output`、`process_*`、`relay_*`、`status_*`、`multi_*`、`rounds_*` 與 5 案 `ui_*`）。既有 QA 回歸 `relay_check.py` **10/10**、`status_retry_check.py` **5/5**、`multi_cli_check.py` **6/6**、`handoff_send_check.py` **4/4** 全過。
+- **Windows `team ui` 專項驗收（`tests/qa/ui_check.py` 3/3）**：
+  - 非 TTY 管線與空任務庫：依 `README.md` 與 `src/ui.c` 設計，非 TTY 管線輸入輸出時不阻擋卡住，而是安全降級輸出單幀純文字（0 個 ANSI 控制碼）並回傳 `0`；空庫正確顯示 `Runs: 0` 與 `No runs yet. Press [n] to start a task.` 且不建立 `.git/team`；非法 `--width`/`--height` 與缺少 `--cwd` 回傳 `2`，未知 `--run` 回傳 `1`。
+  - 中文與空格路徑＋時間軸渲染：在 `工作台 測試/中文 路徑` 驗證 `--render-once` 左右分欄、時間軸、最新審查與目標專案 `git status` 零污染。
+  - Windows ConPTY 互動操作：透過 Win32 `CreatePseudoConsole` 實測在 `team ui` 內按 `n` 新建任務（`codex` 改檔＋`claude` 額度失敗 `127`）→ 按 `r` 切換 `opencode` 重試審查（不重跑 `codex`、`status: succeeded`、`retry_count: 1`）→ 按 `s` 送出中文補充指示（`round: 2`、`user_followup`）→ 按 `q` 正常結束（exit `0`），全程 run store 正確落盤且目標專案 `git status` 無污染。
+- **WSL Ubuntu 離線建置、回歸與 PTY 互動驗收**：`gcc -std=c17 -Wall -Wextra -Wpedantic` 零警告建置通過，`review_output_test` PASS；既有回歸 `relay_check.py` **10/10**、`status_retry_check.py` **5/5**、`multi_cli_check.py` **5/5**、`handoff_send_check.py` **4/4** 全過。`tests/qa/ui_check.py` **5/5** 全過：以 POSIX `pty` 實測方向鍵／`j`/`k` 切換任務、右欄 `d`/`u` 捲動長審查、`R` 重載外部新增任務、窄視窗（`50×12`）保護提示、互動式 `n`/`r`/`s` 操作，以及 `q`/`Esc`/`SIGINT`/`SIGTERM` 離開後皆確實輸出 `\033[?25h\033[?1049l` 並還原 `termios` 終端機狀態。
+- **官方三平台 CI（[run 47975068137](https://github.com/funshowme/terminal-ai-team/actions/runs/47975068137)）**：透過瀏覽器確認全數 `completed successfully`：`test (ubuntu-latest)` 19s、`test (windows-latest)` 1m 13s、`test (macos-latest)` 40s（總時長 1m 15s）。
