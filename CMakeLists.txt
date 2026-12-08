@@ -6,7 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 add_executable(team src/main.c src/runner.c src/relay.c src/agent.c src/json.c src/review_output.c
-    src/buffer.c src/run_store.c)
+    src/buffer.c src/run_store.c src/ui.c src/ui_view.c src/ui_terminal.c)
 
 if(WIN32)
     target_sources(team PRIVATE src/process_windows.c src/run_files_windows.c)
@@ -95,5 +95,12 @@ if(BUILD_TESTING)
             "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/handoff_send.cmake")
         set_tests_properties(rounds_${case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    foreach(case empty invalid timeline selection unicode)
+        add_test(NAME ui_${case} COMMAND "${CMAKE_COMMAND}"
+            "-DTEAM=$<TARGET_FILE:team>" "-DMOCK=$<TARGET_FILE:mock_relay>"
+            "-DGIT=${GIT_EXECUTABLE}" "-DCASE=${case}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui.cmake")
+        set_tests_properties(ui_${case} PROPERTIES TIMEOUT 30)
     endforeach()
 endif()

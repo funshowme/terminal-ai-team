@@ -46,3 +46,12 @@
 - team send 在相同任務補充指示、指定修改者及審查者。每次接續都檢查工作區鎖與起始提交。審查重試保留同一輪次，新的交接才遞增輪次。
 - 任務 JSON 保存各輪角色、會話、交接對象、摘要與退出碼。team status 顯示時間軸。舊紀錄預設為第一輪。
 - 六組新增的 CTest 使用模擬 CLI，涵蓋跨 AI 修改後再審、輪數上限、無效點名、同編號補充與換人、參數與提交檢查、失敗後只重審再交接。Windows 35/35、WSL 37/37；本輪未使用真實模型。
+
+## 2026-12-08｜里程碑 3-2
+
+- 從 origin/main 6f8667b 建立獨立分支 wip/backend-tui。新增 team ui，純 C17、零外部相依，不用 ncurses。
+- 新增 src/ui.{h,c}（狀態與按鍵）、src/ui_view.{h,c}（分欄繪製、UTF-8 邊界截斷與 CJK 全形寬度）、src/ui_terminal.{h,c}（Windows Console API 與 POSIX termios、TIOCGWINSZ，離開、Ctrl+C、SIGTERM 時還原終端機）。
+- 左欄依時間新到舊列出任務與狀態徽章，選取以 > 加反白標示；右欄顯示摘要、交接時間軸與最新審查全文，可捲動。n、s、r 暫離分欄後呼叫既有 run_relay、run_send、run_retry，完成後按 Enter 返回並選中新任務。
+- --render-once 或非 TTY 輸出單幀純文字；寬 60–300、高 14–120，非法回傳 2；未知 --run 回傳 1；無法取得尺寸時用 100x28。
+- 新增 tests/ui.cmake 五組（空狀態、非法參數、多輪時間軸、指定任務、中文與空格路徑 UTF-8）。Windows 40/40、WSL 42/42。另以虛擬終端機實測：Windows 新增任務、重試與補充流程；WSL 方向鍵、捲動、重新載入及 q、Esc、SIGINT、SIGTERM 離開後終端機還原。本輪未使用真實模型。
+- MSVC 修正：補齊 `src/ui_terminal.c` 的 Windows 10 主控臺旗標防呆定義，並將 `src/ui.c` 的 `small` 改名為 `too_small` 以避開 Windows `<rpcndr.h>` 的 `#define small char` 巨集衝突；掃描 `src/` 全檔確認無 `small`、`near`、`far`、`interface`、`pascal` 碰撞，雙平台 CTest 複測全過。

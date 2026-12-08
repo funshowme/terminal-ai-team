@@ -1,5 +1,6 @@
 #include "runner.h"
 #include "relay.h"
+#include "ui.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -27,19 +28,28 @@ static bool interrupted(void)
     return InterlockedCompareExchange(&was_interrupted, 0, 0) != 0;
 }
 #else
-static volatile sig_atomic_t was_interrupted;
+static volatile sig_atomic_t was_interrupted, terminating;
 
 static void interrupt_handler(int signal_number)
 {
-    (void)signal_number;
+    if (signal_number == SIGTERM) terminating = 1;
     was_interrupted = 1;
 }
 
 static bool interrupted(void)
 {
-    return was_interrupted != 0;
+    return was_interrupted != 0 || terminating;
 }
 #endif
+
+static void clear_cancel(void)
+{
+#ifdef _WIN32
+    InterlockedExchange(&was_interrupted, 0);
+#else
+    was_interrupted = 0;
+#endif
+}
 
 static int usage(FILE *stream)
 {
@@ -48,6 +58,7 @@ static int usage(FILE *stream)
           "       team status --cwd REPO [--run ID]\n"
           "       team retry --cwd REPO [--run ID] [--reviewer AGENT] [--timeout-ms N]\n"
           "       team send --cwd REPO [--run ID] [--editor AGENT] [--reviewer AGENT] [--max-rounds N] [--timeout-ms N] --message TEXT\n"
+          "       team ui --cwd REPO [--run ID] [--render-once] [--width N] [--height N]\n"
           "       AGENT: codex | claude | agy | opencode\n",
           stream);
     return stream == stdout ? 0 : 2;
@@ -66,7 +77,10 @@ static int command_main(int argc, char **argv)
     bool status = strcmp(argv[1], "status") == 0;
     bool retry = strcmp(argv[1], "retry") == 0;
     bool send = strcmp(argv[1], "send") == 0;
-    if (!run && !relay && !status && !retry && !send) {
+    bool ui = strcmp(argv[1], "ui") == 0;
+    bool once = false;
+    int width = 0, height = 0;
+    if (!run && !relay && !status && !retry && !send && !ui) {
         return usage(stderr);
     }
 
@@ -82,12 +96,22 @@ static int command_main(int argc, char **argv)
     int index = 2;
     while (index < argc && strcmp(argv[index], "--") != 0) {
         const char *name = argv[index++];
+        if (ui && strcmp(name, "--render-once") == 0) {
+            once = true;
+            continue;
+        }
         if (index == argc) {
             return usage(stderr);
         }
         const char *value = argv[index++];
         if (strcmp(name, "--cwd") == 0) {
             options.cwd = value;
+        } else if (ui && (!strcmp(name, "--width") || !strcmp(name, "--height"))) {
+            bool horizontal = !strcmp(name, "--width");
+            unsigned long n = strtoul(value, NULL, 10);
+            if (value[strspn(value, "0123456789")] || n < (horizontal ? 60u : 14u)
+                || n > (horizontal ? 300u : 120u)) return usage(stderr);
+            if (horizontal) width = (int)n; else height = (int)n;
         } else if (relay && strcmp(name, "--task") == 0) {
             task = value;
         } else if (send && strcmp(name, "--message") == 0) {
@@ -111,9 +135,9 @@ static int command_main(int argc, char **argv)
                 return usage(stderr);
             }
             override_reviewer = true;
-        } else if ((status || retry || send) && strcmp(name, "--run") == 0 && *value != '\0') {
+        } else if ((status || retry || send || ui) && strcmp(name, "--run") == 0 && *value != '\0') {
             run_id = value;
-        } else if (!status && strcmp(name, "--timeout-ms") == 0) {
+        } else if (!ui && !status && strcmp(name, "--timeout-ms") == 0) {
             errno = 0;
             unsigned long long ms = strtoull(value, NULL, 10);
             if (!*value || value[strspn(value, "0123456789")] != '\0'
@@ -131,7 +155,7 @@ static int command_main(int argc, char **argv)
     if (!run && (options.cwd == NULL || options.cwd[0] == '\0')) {
         return usage(stderr);
     }
-    if ((send && !message) || (relay && task == NULL) || ((status || retry || send) && index != argc)) {
+    if ((send && !message) || (relay && task == NULL) || ((status || retry || send || ui) && index != argc)) {
         return usage(stderr);
     }
 
@@ -151,6 +175,7 @@ static int command_main(int argc, char **argv)
         return 125;
     }
 #endif
+    if (ui) return run_ui(&options, run_id, once, width, height, clear_cancel);
     if (status) {
         return run_status(&options, run_id);
     }

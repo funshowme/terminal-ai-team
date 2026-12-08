@@ -63,7 +63,7 @@ void run_store_close(RunStore *store)
     free(store->latest_path);
 }
 
-static bool valid_id(const char *id)
+bool run_id_valid(const char *id)
 {
     if (strlen(id) != RUN_ID_LENGTH || id[8] != 'T' || id[15] != '-' || id[25] != '-') {
         return false;
@@ -516,7 +516,7 @@ static bool read_record(RunRecord *record, Json object, const char *id)
 
 int run_record_read(RunRecord *record, const RunStore *store, const char *id)
 {
-    if (!valid_id(id)) {
+    if (!run_id_valid(id)) {
         return 1;
     }
     char *path = record_path(store, id, ".json");
@@ -543,7 +543,7 @@ static void remember_recent(void *context, const char *name)
     char id[RUN_ID_LENGTH + 1];
     memcpy(id, name, RUN_ID_LENGTH);
     id[RUN_ID_LENGTH] = '\0';
-    if (!valid_id(id)) {
+    if (!run_id_valid(id)) {
         return;
     }
     RecentRuns *recent = context;

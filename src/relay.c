@@ -19,7 +19,7 @@ static bool git_output(void *context, int stream, const char *bytes, size_t leng
     return stream != 0 || buffer_append(context, bytes, length, MAX_DIFF);
 }
 
-static int capture_git(const RunOptions *base, char **args, Buffer *output)
+int capture_git(const RunOptions *base, char **args, Buffer *output)
 {
     RunOptions options = *base;
     options.args = args;
@@ -197,7 +197,7 @@ static int preflight(const RunOptions *base, Buffer *head)
     return code;
 }
 
-static int resolve_store(const RunOptions *base, RunStore *store, bool create)
+int resolve_store(const RunOptions *base, RunStore *store, bool create)
 {
     char *args[] = {"git", "rev-parse", "--path-format=absolute", "--git-dir", NULL};
     Buffer path = {0};
